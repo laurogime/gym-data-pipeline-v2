@@ -1,23 +1,60 @@
 # Gym Data Pipeline V2
 
-Gym Data Pipeline V2 is a local-first Windows rebuild for processing workout records from Notion into reporting datasets and a local dashboard. It aims to preserve measurement history, support repeatable reruns and recovery, and report exercise progression and estimated workout duration.
+Gym Data Pipeline V2 is a local-first Data Engineering project that transforms workout records from Notion into structured datasets for analysis in Power BI.
 
-## Current status
+The project focuses on reliable data ingestion, historical data preservation, validation, reproducibility, and automated reporting.
 
-The pipeline is not implemented yet. This repository currently records approved decisions and acceptance expectations. Repository initialization does not install components or demonstrate working pipeline behavior.
+**Architecture:** Notion → Python → PostgreSQL → Power BI
 
-- **PostgreSQL** is the approved Stage A database choice. This approval does not establish that PostgreSQL is installed or configured.
-- **Power BI Desktop in Import mode** is the approved local dashboard choice, with manual refresh after a successful pipeline run. This approval does not establish that Power BI is installed or that a report exists.
+## Project status
 
-Real workout data and credentials must stay local and private. Use synthetic data for shared fixtures, portfolio artifacts, and screenshots.
+**Current phase: M1 — Manual Pipeline Development**
 
-## Approved planning documents
+### Implemented
 
-- [Database selection (ADR-001)](docs/decisions/adr-001-database-selection.md)
+- Read-only Notion API schema verification for three data sources: Exercise Entries, Workout Log, and Exercise.
+- Property-ID-based field mapping and schema validation.
+- Python workout extractor with record and relation pagination, bounded retries, and integrity checks.
+- Automated synthetic testing and reproducible documentation.
+- GitHub Issues, pull requests, and engineering review workflow.
+
+**Verification:** 739 automated tests reported passing locally. Live Notion schema verification also succeeded.
+
+These results validate the implemented components within their tested scope, not the complete end-to-end pipeline.
+
+### In development
+
+- **M1 — Manual Pipeline:** PostgreSQL storage, transformations, measurement history, and end-to-end validation.
+- **M2 — Power BI Dashboard:** Exercise progression, workout duration, weekly reporting, and manual refresh.
+- **M3 — Daily Automation:** Scheduled execution, dashboard refresh, monitoring, and recovery.
+
+Live workout extraction has not been executed. All 33 pipeline acceptance cases remain **Not run**.
+
+## Public access and data privacy
+
+This repository is **publicly available for technical review, learning, and portfolio evaluation**.
+
+Visitors can inspect the source code, documentation, engineering decisions, GitHub Issues, pull requests, and available test evidence.
+
+Real workout records, API credentials, and private configuration are kept outside the tracked repository. Public configuration examples and automated test fixtures use fictional or synthetic data.
+
+A preliminary security review found no confirmed exposure of private data. This does not constitute a guarantee against every possible disclosure.
+
+**Public resources:**
+
+- [GitHub Repository](https://github.com/laurogime/gym-data-pipeline-v2)
+- [Development Project Board](https://github.com/users/laurogime/projects/3)
+- [GitHub Issues](https://github.com/laurogime/gym-data-pipeline-v2/issues)
+- [Pull Requests](https://github.com/laurogime/gym-data-pipeline-v2/pulls)
+
+## Documentation
+
+- [Database selection — ADR-001](docs/decisions/adr-001-database-selection.md)
 - [Dashboard tool selection](docs/decisions/dashboard-tool-selection.md)
-- [V2 acceptance checklist](docs/definition-of-done.md)
-
-The checklist defines 33 approved cases. Its existing execution status is **Not run for every case below**; approved expectations are not passing test results. Implementation, database setup, report creation, and CI require separately approved work.
+- [Notion field mapping](docs/notion-field-map.md)
+- [Notion schema verification](docs/notion-schema-verification.md)
+- [Notion workout extraction](docs/notion-workout-extraction.md)
+- [Definition of Done and acceptance criteria](docs/definition-of-done.md)
 
 ## AI-assisted development
 
