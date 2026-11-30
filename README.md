@@ -18,3 +18,7 @@ Real workout data and credentials must stay local and private. Use synthetic dat
 - [V2 acceptance checklist](docs/definition-of-done.md)
 
 The checklist defines 33 approved cases. Its existing execution status is **Not run for every case below**; approved expectations are not passing test results. Implementation, database setup, report creation, and CI require separately approved work.
+
+## AI-assisted development
+
+AI assists with planning, coding, and related development work. The Lead Engineer remains responsible for engineering decisions, reviewing AI-generated code, independently verifying results, and approving changes. AI-generated output is not automatically considered correct or verified.
