@@ -1,12 +1,18 @@
 """Verify configured Notion schema using read-only data-source metadata only.
 
-No page queries, workout-record retrieval, or response files are supported.
+The verifier CLI issues no page queries, retrieves no workout records, and writes
+no response files. Its bounded HTTP helper is also reused by the extractor.
 """
 
 import argparse
 import http.client
 import json
 import os
+import re
+import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 import sys
 from uuid import UUID
@@ -79,65 +85,156 @@ def load_configuration(path: Path) -> dict:
         raise RuntimeError("Configuration could not be loaded.") from None
 
 
-def retrieve_metadata(configuration: dict) -> dict:
-    """Retrieve only data-source metadata with GET; never follow redirects.
+class NotionRequestError(RuntimeError):
+    """A sanitized request failure; messages contain no private response or request data."""
 
-    Credentials come exclusively from NOTION_TOKEN. Responses remain in memory;
-    identifiers, URLs, credentials, and response bodies must never be reported.
-    Require valid preflight even for direct callers; raise a sanitized RuntimeError
-    for invalid configuration, credentials, HTTP, JSON, size, or transport failures.
-    Return one in-memory response object per approved source, capped at 1 MiB each.
+
+def read_json_response(response) -> dict:
+    """Decode one bounded HTTP body into an object; reject unsafe or incomplete bodies.
+
+    The response must expose read(size) and getheader(name). No body is persisted.
+    Transport callers sanitize decoding/transport exceptions before surfacing them.
+    """
+    length_header = response.getheader("Content-Length")
+    expected_length = None
+    if length_header is not None:
+        if not length_header.isascii() or not length_header.isdigit():
+            raise NotionRequestError("Invalid response length.")
+        expected_length = int(length_header)
+        if expected_length > MAX_RESPONSE_BYTES:
+            raise NotionRequestError("Notion response exceeds size limit.")
+    body = response.read(MAX_RESPONSE_BYTES + 1)
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise NotionRequestError("Notion response exceeds size limit.")
+    if expected_length is not None and len(body) != expected_length:
+        raise NotionRequestError("Notion response is incomplete.")
+    payload = decode_json(body.decode("utf-8"))
+    if not isinstance(payload, dict):
+        raise NotionRequestError("Notion response must be an object.")
+    return payload
+
+
+def retry_delay(response, attempt: int) -> float:
+    """Return Retry-After seconds/date or bounded exponential fallback for this attempt.
+
+    Refuse a usable server delay over 60 seconds instead of retrying too early.
+    Invalid/missing headers use 1, 2, then 4 seconds; no response text is logged.
+    """
+    header = response.getheader("Retry-After") if response is not None else None
+    delay = None
+    if isinstance(header, str):
+        header = header.strip()
+        if header.isascii() and header.isdigit():
+            delay = int(header)
+        else:
+            try:
+                target = parsedate_to_datetime(header)
+                if target.tzinfo is not None:
+                    delay = max(0, (target - datetime.now(timezone.utc)).total_seconds())
+            except (ValueError, TypeError, OverflowError):
+                pass
+    if delay is None:
+        delay = 2 ** attempt
+    if delay > 60:
+        raise NotionRequestError("Notion retry wait exceeds the limit; retry later.")
+    return delay
+
+
+def request_json(method: str, path: str, body: dict | None = None, *, retry: bool = False) -> dict:
+    """Issue an allowlisted read-only request; return bounded JSON or a safe failure.
+
+    Only metadata GET, data-source query POST, and page-property GET are allowed.
+    HTTPS host/version are fixed; no redirects or server-supplied next URLs are used.
+    retry=True permits at most four attempts for 429/500/502/503/504/529 and transport
+    failures. The existing schema verifier defaults to one attempt. No values,
+    authorization headers, URLs, or response bodies are logged or written to disk.
+    """
+    if not isinstance(path, str):
+        raise NotionRequestError("Unsupported Notion read-only request.")
+    try:
+        parts = urlsplit(path)
+    except ValueError:
+        raise NotionRequestError("Unsupported Notion read-only request.") from None
+    uuid_path = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+    metadata_get = method == "GET" and re.fullmatch(r"/v1/data_sources/" + uuid_path, parts.path)
+    query_post = method == "POST" and re.fullmatch(r"/v1/data_sources/" + uuid_path + r"/query", parts.path)
+    property_get = method == "GET" and re.fullmatch(r"/v1/pages/" + uuid_path + r"/properties/[A-Za-z0-9_.~%\-]+", parts.path)
+    if parts.scheme or parts.netloc or parts.fragment or not (metadata_get or query_post or property_get):
+        raise NotionRequestError("Unsupported Notion read-only request.")
+    if parts.query:
+        parameters = parse_qs(parts.query, keep_blank_values=True)
+        if not property_get or set(parameters) - {"page_size", "start_cursor"}:
+            raise NotionRequestError("Unsupported Notion request parameters.")
+    if (method == "GET" and body is not None) or (query_post and not isinstance(body, dict)):
+        raise NotionRequestError("Unsupported Notion request body.")
+    token = os.environ.get(TOKEN_ENV_VAR)
+    if not token or not token.strip():
+        raise NotionRequestError("Required token environment variable is not set.")
+
+    attempts = 4 if retry else 1
+    try:
+        for attempt in range(attempts):
+            connection = None
+            delay = None
+            try:
+                connection = http.client.HTTPSConnection("api.notion.com", timeout=30)
+                headers = {
+                    "Authorization": "Bearer " + token,
+                    "Notion-Version": NOTION_API_VERSION,
+                    "Accept": "application/json",
+                }
+                if body is None:
+                    connection.request(method, path, headers=headers)
+                else:
+                    headers["Content-Type"] = "application/json"
+                    connection.request(method, path, body=json.dumps(body, allow_nan=False), headers=headers)
+                response = connection.getresponse()
+                if response.status == 200:
+                    return read_json_response(response)
+                if not retry or response.status not in {429, 500, 502, 503, 504, 529}:
+                    raise NotionRequestError("Notion request rejected.")
+                if response.status == 429:
+                    # Notion documents a blocked-access 429 as permanent. Inspect
+                    # only a bounded error object, never print its contents.
+                    try:
+                        error = read_json_response(response)
+                    except (ValueError, UnicodeError):
+                        error = {}
+                    extra = error.get("additional_data")
+                    if isinstance(extra, dict) and extra.get("rate_limit_reason") == "public_api_request_blocked":
+                        raise NotionRequestError("Notion API access is blocked.")
+                if attempt == attempts - 1:
+                    raise NotionRequestError("Notion retry limit reached.")
+                delay = retry_delay(response, attempt)
+            except (OSError, http.client.HTTPException):
+                # These read-only operations are safe to retry; never print the
+                # original transport exception, which can contain URLs or headers.
+                if attempt == attempts - 1:
+                    raise NotionRequestError("Notion transport retry limit reached.") from None
+                delay = retry_delay(None, attempt)
+            finally:
+                if connection is not None:
+                    connection.close()
+            time.sleep(delay)
+    except NotionRequestError as error:
+        raise error from None
+    except Exception:
+        raise NotionRequestError("Notion request failed.") from None
+
+
+def retrieve_metadata(configuration: dict, *, retry: bool = False) -> dict:
+    """Retrieve all three source schemas after preflight; return only complete metadata.
+
+    Direct callers must supply valid configuration. retry=False preserves the
+    verifier's single-attempt behavior; the extractor opts into bounded retries.
+    Failures expose only safe messages. No records are queried by this function.
     """
     if check_configuration(configuration):
         raise RuntimeError("Configuration preflight failed.")
-    token = os.environ.get(TOKEN_ENV_VAR)
-    if not token or not token.strip():
-        raise RuntimeError("Required token environment variable is not set.")
-
     metadata = {}
-    try:
-        for source_name in EXPECTED_FIELDS:
-            data_source_id = str(
-                UUID(configuration["sources"][source_name]["data_source_id"])
-            )
-            connection = http.client.HTTPSConnection("api.notion.com", timeout=30)
-            try:
-                connection.request(
-                    "GET",
-                    "/v1/data_sources/" + data_source_id,
-                    headers={
-                        "Authorization": "Bearer " + token,
-                        "Notion-Version": NOTION_API_VERSION,
-                        "Accept": "application/json",
-                    },
-                )
-                response = connection.getresponse()
-                if response.status != 200:
-                    raise RuntimeError("Metadata retrieval failed.")
-                # Treat headers as untrusted. The bounded read also protects us
-                # when Content-Length is absent, false, or chunked.
-                length_header = response.getheader("Content-Length")
-                expected_length = None
-                if length_header is not None:
-                    if not length_header.isascii() or not length_header.isdigit():
-                        raise RuntimeError("Invalid response length.")
-                    expected_length = int(length_header)
-                    if expected_length > MAX_RESPONSE_BYTES:
-                        raise RuntimeError("Metadata response exceeds size limit.")
-                body = response.read(MAX_RESPONSE_BYTES + 1)
-                if len(body) > MAX_RESPONSE_BYTES:
-                    raise RuntimeError("Metadata response exceeds size limit.")
-                if expected_length is not None and len(body) != expected_length:
-                    raise RuntimeError("Metadata response is incomplete.")
-                payload = decode_json(body.decode("utf-8"))
-                if not isinstance(payload, dict):
-                    raise RuntimeError("Metadata response must be an object.")
-                metadata[source_name] = payload
-            finally:
-                connection.close()
-    except Exception:
-        # Never expose exception details that could contain private information.
-        raise RuntimeError("Metadata retrieval failed.") from None
+    for source_name in EXPECTED_FIELDS:
+        data_source_id = str(UUID(configuration["sources"][source_name]["data_source_id"]))
+        metadata[source_name] = request_json("GET", "/v1/data_sources/" + data_source_id, retry=retry)
     return metadata
 
 
