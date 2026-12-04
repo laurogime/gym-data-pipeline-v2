@@ -1,6 +1,6 @@
 # Python connectivity and the Bronze database
 
-[Issue #16](https://github.com/laurogime/gym-data-pipeline-v2/issues/16) adds a runtime connection module and reproducible Bronze definitions for the local PostgreSQL environment. It does not implement a loader, contact Notion, transform measurements, or create Silver/Gold datasets. All 33 cases in the [definition of done](definition-of-done.md) remain **Not run**.
+[Issue #16](https://github.com/laurogime/gym-data-pipeline-v2/issues/16) added a runtime connection module and reproducible Bronze definitions for the local PostgreSQL environment. [Issue #18](bronze-ingestion.md) adds a loader and the `source_manifest` schema upgrade. All 33 cases in the [definition of done](definition-of-done.md) remain **Not run**.
 
 Prerequisites are [ADR-001](decisions/adr-001-database-selection.md), the [Windows PostgreSQL setup](local-postgresql-setup.md), and the [extractor's output contract](notion-workout-extraction.md). The recorded server baseline is PostgreSQL 18.7. Setup uses PostgreSQL 18 catalogs, including its NOT NULL constraint metadata.
 
@@ -14,6 +14,7 @@ Prerequisites are [ADR-001](decisions/adr-001-database-selection.md), the [Windo
 | `started_at` | TIMESTAMPTZ, NOT NULL |
 | `extraction_completed_at` | TIMESTAMPTZ, NOT NULL; must be at or after `started_at` |
 | `recorded_at` | TIMESTAMPTZ, NOT NULL, DEFAULT CURRENT_TIMESTAMP (the transaction timestamp) |
+| `source_manifest` | JSONB, nullable for legacy runs; records the database ID, data-source ID, and record count for each source on loader-created runs |
 
 `bronze.source_records` has one observation of a Notion page within an ingestion run:
 
@@ -25,18 +26,18 @@ Prerequisites are [ADR-001](decisions/adr-001-database-selection.md), the [Windo
 | `source_created_at`, `source_last_edited_at` | TIMESTAMPTZ, NOT NULL; source timestamp instants |
 | `payload` | JSONB, NOT NULL; CHECK requires a JSON object |
 
-The run foreign key uses `ON DELETE RESTRICT`. A page can appear once within a run and again in another run, including an unchanged observation. Bronze observations are not future Silver measurement versions; no comparison or checkbox-change rule is implemented here. There is no failed-run log or status column. The future caller must persist a complete run and all its observations in one transaction.
+The run foreign key uses `ON DELETE RESTRICT`. A page can appear once within a run and again in another run, including an unchanged observation. Bronze observations are not future Silver measurement versions; no comparison or checkbox-change rule is implemented here. There is no failed-run log or status column. The loader persists a complete run and all its observations in one transaction.
 
 Store the **complete extracted record** in `payload`: page identity, original timestamp strings, parent, mapped property IDs/types/values, full relation/rich-text objects, Sets 1–3, nulls, incomplete pairs, completed checkbox, treadmill measurements, and archive/trash flags when supplied. Keep source-envelope database/data-source IDs in the dedicated columns. Synthetic integration tests compare every payload with an independent fixture and check typed lineage/timestamps against it.
 
-The future ingestion loader **must**:
+The approved ingestion loader must:
 
 - Derive typed metadata from the corresponding extracted record and source envelope.
 - Verify page identity, source identity, parent lineage, and timestamp consistency between that metadata and its originating record/envelope.
 - Reject inconsistent metadata before committing the ingestion transaction.
 - Include independently defined negative tests for inconsistent metadata.
 
-These are mandatory future ingestion requirements, not implemented Issue #16 behavior. The approved Bronze schema remains unchanged; no additional cross-field JSONB constraints are introduced.
+These metadata-consistency requirements were deferred from Issue #16 to Issue #18. The schema upgrade adds no cross-field JSONB constraints; see the [ingestion guide](bronze-ingestion.md) for validation, upgrade, and verification details.
 
 JSONB preserves logical JSON values; it does not preserve original API bytes, whitespace, key ordering, or numeric spelling. The extractor output already maps approved fields and is not a complete original API response. See [PostgreSQL JSON types](https://www.postgresql.org/docs/18/datatype-json.html).
 
@@ -94,7 +95,7 @@ The caller owns connection closure and transaction boundaries. A Psycopg connect
 
 ## Owner-executed schema setup
 
-**Executed and verified by the Lead Engineer; not executed by the implementation agent.** Both Bronze schemas were successfully created. The test schema's definitions, ownership, constraints, and runtime grants were independently inspected and verified; development setup returned exit code 0. The commands below remain reproduction instructions. Before repeating them, review the Python/SQL and confirm both Issue #14 databases, runtime roles, PUBLIC revocations, and CONNECT boundaries already exist. Run both environments' setup before the integration suite.
+**Issue #16 historical evidence:** the Lead Engineer created both Bronze schemas and independently inspected the test schema's definitions, ownership, constraints, and runtime grants; development setup returned exit code 0. The Lead Engineer later verified the Issue #18 manifest migration and development upgrade; see the [ingestion guide](bronze-ingestion.md) for that separate evidence and its limits. The implementation agent did not execute either setup. Before repeating the commands below, review the Python/SQL and confirm both Issue #14 databases, runtime roles, PUBLIC revocations, and CONNECT boundaries already exist. Run both environments' setup before the integration suite.
 
 The non-login owners are `gym_v2_dev_owner` and `gym_v2_test_owner`. They have no superuser, database-creation, role-creation, replication, or RLS-bypass capability and no memberships in other roles. Runtime roles must not belong to either owner role.
 
@@ -196,11 +197,11 @@ The outcomes below come from the Lead Engineer's recorded executions above. The 
 | B11 | UPDATE/DELETE on the generated run and TRUNCATE denied with SQLSTATE 42501; savepoints and outer rollback protect data even if authorization is wrong | Passed in final integration execution |
 | B12 | Offline invalid environments rejected before the driver is called | Passed in final offline database execution |
 
-Additional cases cover source-name, timestamp-order, and JSON-object constraints plus denial of either owner role to both runtime accounts. Ordinary synthetic fixtures always roll back. No test performs Notion requests or implements a pipeline loader.
+Additional Issue #16 cases cover source-name, timestamp-order, and JSON-object constraints plus denial of either owner role to both runtime accounts. Its ordinary synthetic fixtures always roll back, and its tests do not perform Notion requests.
 
 ### B09: manual owner verification and targeted cleanup
 
-**Passed by the Lead Engineer; not executed by the implementation agent.** The recorded outcome appears above. The following remains the reproduction and recovery procedure for B09, a manual integration check rather than a pytest case. Run it serially after successful initial setup, with no concurrent schema or database work. Use only `gym_v2_test` and a newly generated synthetic run UUID. Keep that UUID locally until cleanup is confirmed; it is the only permitted deletion scope.
+**Passed by the Lead Engineer for Issue #16; not executed by the implementation agent.** The recorded historical outcome appears above. The following remains the reproduction and recovery procedure for B09, a manual integration check rather than a pytest case. For an Issue #18 repeatability check, first complete the manifest upgrade before capturing the initial snapshot: a snapshot spanning the upgrade is expected to differ. Run it serially after successful setup, with no concurrent schema or database work. Use only `gym_v2_test` and a newly generated synthetic run UUID. Keep that UUID locally until cleanup is confirmed; it is the only permitted deletion scope.
 
 Administrator authentication must use psql's interactive `-W` prompt. **Never add the administrator password to PGPASSFILE, environment variables, command-line arguments, or repository files.** The runtime password file retains runtime entries only. Do not publish raw psql output or private paths.
 
@@ -401,6 +402,6 @@ Expected: identity `gym_v2_test / gym_v2_test_runtime / gym_v2_test_runtime`, th
 - Setup rejects a definition, owner, membership, or ACL: stop and review the discrepancy. Do not DROP/TRUNCATE, bypass checks, or grant broad privileges to make it pass. Lock timeouts require finishing conflicting work before retrying.
 - JSON-object, uniqueness, time-order, or FK failures abort the current transaction. Roll back before further SQL; never accept a partially persisted run.
 
-The Lead Engineer completed PostgreSQL setup, connectivity, integration tests, independent test-schema inspection, and manual B09 verification as recorded above. Those database operations remain **unexecuted by the implementation agent**. The dev/test databases still share one instance; cluster-wide access isolation is not established here.
+The Lead Engineer completed PostgreSQL setup, connectivity, integration tests, independent test-schema inspection, and manual B09 verification as recorded above. For Issue #18, the Lead Engineer also verified legacy migration and preservation, repeat migration, test and development column definitions, runtime ownership and privileges, and the development upgrade. Fresh schema creation and deliberate schema drift rejection were not run and were deferred with Lead Engineer approval; a complete independent before-and-after catalog comparison was not performed. See the [Issue #18 evidence](bronze-ingestion.md) for the test results and additional verification. Those database operations remain **unexecuted by the implementation agent**. The dev/test databases still share one instance; cluster-wide access isolation is not established here.
 
-There is no complete ingestion loader, Silver or Gold implementation, Power BI report, or scheduling. Live Notion workout extraction, backup restoration, second-machine reproduction, ingestion completeness, and end-to-end pipeline execution have not been verified here. All 33 broader pipeline acceptance cases remain **Not run**.
+The Lead Engineer reported an authorized live ingestion and reconciliation of the manifest and database counts for all three sources; this confirms internal extraction and persistence counts, not an atomic Notion snapshot. Backups were created, but restoration has not been tested. Durable recovery after process termination is unimplemented, and second-machine reproduction remains untested. There is no Silver or Gold implementation, Power BI report, or scheduling, and end-to-end pipeline execution has not been verified. All 33 broader pipeline acceptance cases remain **Not run**.
