@@ -11,6 +11,7 @@ DECLARE
     owner_id oid;
     runtime_id oid;
     schema_missing boolean;
+    manifest_exists boolean;
 BEGIN
     -- Fail before changing anything if the connection is not approved setup.
     PERFORM set_config('search_path', 'pg_catalog', true);
@@ -107,12 +108,21 @@ BEGIN
     IF schema_missing THEN
         EXECUTE format('CREATE SCHEMA bronze AUTHORIZATION %I', owner_role);
     END IF;
+    -- An existing schema must already contain both approved tables. Creating a
+    -- missing table here would conceal drift instead of upgrading the old schema.
+    IF NOT schema_missing AND (
+        to_regclass('bronze.ingestion_runs') IS NULL
+        OR to_regclass('bronze.source_records') IS NULL
+    ) THEN
+        RAISE EXCEPTION 'Existing Bronze schema is missing a required table.';
+    END IF;
     IF to_regclass('bronze.ingestion_runs') IS NULL THEN
         CREATE TABLE bronze.ingestion_runs (
             run_id uuid PRIMARY KEY,
             started_at timestamptz NOT NULL,
             extraction_completed_at timestamptz NOT NULL,
             recorded_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            source_manifest jsonb,
             CONSTRAINT ingestion_runs_time_order_check
                 CHECK (extraction_completed_at >= started_at)
         );
@@ -137,6 +147,10 @@ BEGIN
         );
     END IF;
 
+    -- Prevent another setup from changing either table between inspection and
+    -- upgrade. The entry point bounds lock and statement waits transactionally.
+    LOCK TABLE ONLY bronze.ingestion_runs, ONLY bronze.source_records IN ACCESS EXCLUSIVE MODE;
+
     -- Existing objects are accepted only after inspecting their definitions;
     -- existence by itself is not evidence that an earlier setup was compatible.
     IF EXISTS (
@@ -158,6 +172,13 @@ BEGIN
     END IF;
     -- FULL JOIN catches missing and extra columns. IS DISTINCT FROM compares
     -- NULL defaults safely instead of losing differences to SQL's NULL logic.
+    -- Accept only the exact original or upgraded shape; a present manifest is
+    -- still checked for its position, type, nullability and default below.
+    SELECT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'bronze.ingestion_runs'::regclass
+          AND attname = 'source_manifest' AND attnum > 0 AND NOT attisdropped
+    ) INTO manifest_exists;
     IF EXISTS (
         WITH expected(table_name, position, column_name, type_id, not_null, default_expression) AS (
             VALUES
@@ -173,11 +194,15 @@ BEGIN
                 ('source_records', 6, 'source_created_at', 'timestamptz'::regtype::oid, true, NULL),
                 ('source_records', 7, 'source_last_edited_at', 'timestamptz'::regtype::oid, true, NULL),
                 ('source_records', 8, 'payload', 'jsonb'::regtype::oid, true, NULL)
+            UNION ALL
+            SELECT 'ingestion_runs', 5, 'source_manifest', 'jsonb'::regtype::oid, false, NULL::text
+            WHERE manifest_exists
         ), actual AS (
             SELECT c.relname::text AS table_name, a.attnum AS position,
                    a.attname::text AS column_name, a.atttypid AS type_id,
                    a.attnotnull AS not_null, pg_get_expr(d.adbin, d.adrelid) AS default_expression,
-                   a.attidentity, a.attgenerated, a.atttypmod
+                   a.attidentity, a.attgenerated, a.atttypmod,
+                   a.attcollation, a.atthasmissing
             FROM pg_attribute AS a JOIN pg_class AS c ON c.oid = a.attrelid
             LEFT JOIN pg_attrdef AS d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
             WHERE c.oid IN ('bronze.ingestion_runs'::regclass, 'bronze.source_records'::regclass)
@@ -190,6 +215,11 @@ BEGIN
            OR e.not_null IS DISTINCT FROM a.not_null
            OR e.default_expression IS DISTINCT FROM a.default_expression
            OR a.attidentity <> '' OR a.attgenerated <> '' OR a.atttypmod <> -1
+           -- A changed text collation changes comparisons; a stored missing
+           -- value can conceal an earlier ADD COLUMN with a dropped default.
+           OR a.attcollation IS DISTINCT FROM (
+               SELECT t.typcollation FROM pg_type AS t WHERE t.oid = e.type_id
+           ) OR a.atthasmissing
     ) OR EXISTS (
         SELECT 1 FROM pg_attribute
         WHERE attrelid IN ('bronze.ingestion_runs'::regclass, 'bronze.source_records'::regclass)
@@ -246,21 +276,69 @@ BEGIN
         RAISE EXCEPTION 'Unexpected Bronze indexes, triggers, rules, or routines require review.';
     END IF;
 
-    -- Allow either the ungranted definition phase or the exact runtime grants.
-    -- Never silently repair broad existing grants or unexpected default ACLs.
+    -- Fresh objects start with owner privileges only. An existing schema must
+    -- retain the complete original owner and runtime ACLs, including grantors;
+    -- otherwise the permissions phase would silently repair access drift.
     IF EXISTS (
-        SELECT 1 FROM pg_namespace AS n,
-             LATERAL aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) AS a
-        WHERE n.nspname = 'bronze' AND a.grantee <> owner_id
-          AND (a.grantee <> runtime_id OR a.privilege_type <> 'USAGE' OR a.is_grantable)
+        WITH expected(object_name, grantee, grantor, privilege_type, is_grantable) AS (
+            SELECT 'bronze'::text, owner_id, owner_id, p.privilege_type, false
+            FROM (VALUES ('USAGE'::text), ('CREATE')) AS p(privilege_type)
+            UNION ALL
+            SELECT t.object_name, owner_id, owner_id, p.privilege_type, false
+            FROM (VALUES ('ingestion_runs'::text), ('source_records')) AS t(object_name)
+            CROSS JOIN (VALUES ('SELECT'::text), ('INSERT'), ('UPDATE'), ('DELETE'),
+                               ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) AS p(privilege_type)
+            UNION ALL
+            SELECT 'bronze'::text, runtime_id, owner_id, 'USAGE'::text, false
+            WHERE NOT schema_missing
+            UNION ALL
+            SELECT t.object_name, runtime_id, owner_id, p.privilege_type, false
+            FROM (VALUES ('ingestion_runs'::text), ('source_records')) AS t(object_name)
+            CROSS JOIN (VALUES ('SELECT'::text), ('INSERT')) AS p(privilege_type)
+            WHERE NOT schema_missing
+        ), actual AS (
+            SELECT 'bronze'::text AS object_name, a.grantee, a.grantor, a.privilege_type, a.is_grantable
+            FROM pg_namespace AS n,
+                 LATERAL aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) AS a
+            WHERE n.nspname = 'bronze'
+            UNION ALL
+            SELECT c.relname::text, a.grantee, a.grantor, a.privilege_type, a.is_grantable
+            FROM pg_class AS c,
+                 LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) AS a
+            WHERE c.oid IN ('bronze.ingestion_runs'::regclass, 'bronze.source_records'::regclass)
+        )
+        SELECT 1 FROM expected AS e FULL JOIN actual AS a
+            USING (object_name, grantee, grantor, privilege_type, is_grantable)
+        WHERE e.object_name IS NULL OR a.object_name IS NULL
     ) OR EXISTS (
-        SELECT 1 FROM pg_class AS c,
-             LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) AS a
-        WHERE c.oid IN ('bronze.ingestion_runs'::regclass, 'bronze.source_records'::regclass)
-          AND a.grantee <> owner_id
-          AND (a.grantee <> runtime_id OR a.privilege_type NOT IN ('SELECT', 'INSERT') OR a.is_grantable)
+        -- Default privileges can affect objects created by a later setup.
+        SELECT 1 FROM pg_default_acl
+        WHERE (defaclrole = owner_id AND defaclnamespace = 0)
+           OR defaclnamespace = 'bronze'::regnamespace
     ) THEN
-        RAISE EXCEPTION 'Existing Bronze object grants are incompatible.';
+        RAISE EXCEPTION 'Existing Bronze object or default grants are incompatible.';
+    END IF;
+
+    -- Add only after every legacy definition and grant has passed inspection.
+    -- NULL preserves existing run rows, which the loader treats as unverifiable
+    -- replays. 002 wraps the change and permission checks in one transaction.
+    IF NOT manifest_exists THEN
+        ALTER TABLE bronze.ingestion_runs ADD COLUMN source_manifest jsonb;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute AS a
+        WHERE a.attrelid = 'bronze.ingestion_runs'::regclass
+          AND a.attnum = 5 AND a.attname = 'source_manifest'
+          AND a.atttypid = 'jsonb'::regtype::oid AND a.atttypmod = -1
+          AND a.attcollation = (SELECT typcollation FROM pg_type WHERE oid = 'jsonb'::regtype)
+          AND NOT a.attnotnull AND NOT a.attisdropped AND NOT a.atthasmissing
+          AND a.attidentity = '' AND a.attgenerated = '' AND a.attacl IS NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM pg_attrdef AS d
+              WHERE d.adrelid = a.attrelid AND d.adnum = a.attnum
+          )
+    ) THEN
+        RAISE EXCEPTION 'Bronze source manifest definition is incompatible.';
     END IF;
     RESET ROLE;
     IF schema_missing THEN
