@@ -10,6 +10,8 @@ DECLARE
     other_database text;
     owner_id oid;
     runtime_id oid;
+    gold_id oid;
+    gold_installed boolean;
     schema_missing boolean;
     manifest_exists boolean;
 BEGIN
@@ -276,6 +278,75 @@ BEGIN
         RAISE EXCEPTION 'Unexpected Bronze indexes, triggers, rules, or routines require review.';
     END IF;
 
+    -- A Gold role alone is not an installation: require the complete ACL
+    -- across all three schemas, or reject partial and excessive grants.
+    SELECT oid INTO gold_id FROM pg_roles WHERE rolname =
+        CASE current_database() WHEN 'gym_v2_dev' THEN 'gym_v2_dev_gold_runtime'
+                                ELSE 'gym_v2_test_gold_runtime' END;
+    gold_installed := EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'gold');
+    IF gold_installed THEN
+        IF gold_id IS NULL OR NOT EXISTS (
+            SELECT 1 FROM pg_roles WHERE oid = gold_id AND rolcanlogin
+              AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+        ) OR EXISTS (SELECT 1 FROM pg_auth_members WHERE member = gold_id OR roleid = gold_id)
+          OR NOT has_database_privilege(gold_id, current_database(), 'CONNECT')
+          -- CONNECT must not be delegable, even to another otherwise restricted role.
+          OR has_database_privilege(gold_id, current_database(), 'CONNECT WITH GRANT OPTION')
+          OR has_database_privilege(gold_id, other_database, 'CONNECT')
+          OR has_database_privilege(gold_id, current_database(), 'CREATE')
+          OR has_database_privilege(gold_id, current_database(), 'TEMPORARY')
+          OR has_database_privilege(gold_id, other_database, 'CREATE')
+          OR has_database_privilege(gold_id, other_database, 'TEMPORARY')
+          OR NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'gold' AND nspowner = owner_id)
+          OR EXISTS (
+            WITH objects(scope, object_name) AS (
+              VALUES ('bronze','ingestion_runs'),('bronze','source_records'),
+                ('silver','exercises'),('silver','workout_sessions'),('silver','exercise_entries'),
+                ('silver','measurement_versions'),('silver','relationship_history'),('silver','validation_issues'),('silver','processed_runs'),
+                ('gold','exercise_progression'),('gold','workout_duration'),('gold','publication_state'),('gold','daily_exercise_progression')
+            ), expected(scope, object_name, grantee, grantor, privilege_type, is_grantable) AS (
+              SELECT s, s, owner_id, owner_id, p, false
+                FROM unnest(ARRAY['bronze','silver','gold']) s CROSS JOIN unnest(ARRAY['USAGE','CREATE']) p
+              UNION ALL SELECT o.scope, o.object_name, owner_id, owner_id, p, false FROM objects o
+                CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) p
+              UNION ALL SELECT s, s, runtime_id, owner_id, 'USAGE', false FROM unnest(ARRAY['bronze','silver']) s
+              UNION ALL SELECT o.scope, o.object_name, runtime_id, owner_id, p, false FROM objects o
+                CROSS JOIN unnest(ARRAY['SELECT','INSERT']) p WHERE o.scope IN ('bronze','silver')
+              UNION ALL SELECT 'silver', t, runtime_id, owner_id, 'UPDATE', false
+                FROM unnest(ARRAY['exercises','workout_sessions','exercise_entries']) t
+              UNION ALL SELECT s, s, gold_id, owner_id, 'USAGE', false FROM unnest(ARRAY['bronze','silver','gold']) s
+              UNION ALL SELECT o.scope, o.object_name, gold_id, owner_id, 'SELECT', false FROM objects o
+                WHERE o.scope <> 'silver' OR o.object_name NOT IN ('relationship_history','validation_issues')
+              UNION ALL SELECT 'gold', t, gold_id, owner_id, p, false
+                FROM unnest(ARRAY['exercise_progression','workout_duration']) t CROSS JOIN unnest(ARRAY['INSERT','DELETE']) p
+              UNION ALL SELECT 'gold', 'publication_state', gold_id, owner_id, p, false FROM unnest(ARRAY['INSERT','UPDATE']) p
+            ), actual AS (
+              SELECT n.nspname::text AS scope, n.nspname::text AS object_name,
+                     a.grantee, a.grantor, a.privilege_type, a.is_grantable
+                FROM pg_namespace n, LATERAL aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+                WHERE n.nspname IN ('bronze','silver','gold')
+              UNION ALL SELECT n.nspname::text, c.relname::text, a.grantee, a.grantor, a.privilege_type, a.is_grantable
+                FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
+                     LATERAL aclexplode(coalesce(c.relacl, acldefault(CASE WHEN c.relkind = 'S' THEN 'S'::"char" ELSE 'r'::"char" END, c.relowner))) a
+                WHERE n.nspname IN ('bronze','silver','gold') AND c.relkind IN ('r','p','v','m','f','S')
+            )
+            SELECT 1 FROM expected e FULL JOIN actual a
+              USING (scope, object_name, grantee, grantor, privilege_type, is_grantable)
+            WHERE e.scope IS NULL OR a.scope IS NULL
+          ) THEN
+            RAISE EXCEPTION 'Gold installation has incomplete or unauthorized cross-layer grants.';
+        END IF;
+    ELSIF gold_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM pg_namespace n, LATERAL aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+        WHERE n.nspname IN ('bronze','silver') AND a.grantee = gold_id
+        UNION ALL
+        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
+             LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+        WHERE n.nspname IN ('bronze','silver') AND c.relkind IN ('r','p','v','m','f') AND a.grantee = gold_id
+    ) THEN
+        RAISE EXCEPTION 'Gold grants without a complete installation are incompatible.';
+    END IF;
+
     -- Fresh objects start with owner privileges only. An existing schema must
     -- retain the complete original owner and runtime ACLs, including grantors;
     -- otherwise the permissions phase would silently repair access drift.
@@ -296,6 +367,9 @@ BEGIN
             FROM (VALUES ('ingestion_runs'::text), ('source_records')) AS t(object_name)
             CROSS JOIN (VALUES ('SELECT'::text), ('INSERT')) AS p(privilege_type)
             WHERE NOT schema_missing
+            UNION ALL SELECT 'bronze', gold_id, owner_id, 'USAGE', false WHERE gold_installed
+            UNION ALL SELECT t, gold_id, owner_id, 'SELECT', false
+                FROM unnest(ARRAY['ingestion_runs','source_records']) t WHERE gold_installed
         ), actual AS (
             SELECT 'bronze'::text AS object_name, a.grantee, a.grantor, a.privilege_type, a.is_grantable
             FROM pg_namespace AS n,

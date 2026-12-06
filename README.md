@@ -15,20 +15,24 @@ The project focuses on reliable data ingestion, historical data preservation, va
 - Read-only Notion API schema verification for three data sources: Exercise Entries, Workout Log, and Exercise.
 - Property-ID-based field mapping and schema validation.
 - Python workout extractor with record and relation pagination, bounded retries, and integrity checks.
+- PostgreSQL Bronze ingestion and Silver validation with measurement-version history.
+- Gold progression and workout-duration tables, a daily progression view, and a transactional publication controller.
 - Automated synthetic testing and reproducible documentation.
 - GitHub Issues, pull requests, and engineering review workflow.
 
-**Verification:** 739 automated tests reported passing locally. Live Notion schema verification also succeeded.
+**Verification:** Live Notion schema verification succeeded. The Lead Engineer reported an authorized live Bronze ingestion and reconciliation of extraction and persistence counts for all three sources; those counts do not establish an atomic Notion snapshot. Issue #22 offline regression runs reported **858 passed, 212 skipped in 3.74 seconds** and, most recently, **858 passed, 212 skipped in 3.64 seconds**; all PostgreSQL test opt-ins were disabled for the prior run. A recovered Gold PostgreSQL integration transcript reports **70 passed in 65.80s (0:01:05)**. Recovered owner evidence also reports that repeated setup preserved definitions and data, and records the expected error during a controlled schema drift rejection probe.
 
-These results validate the implemented components within their tested scope, not the complete end-to-end pipeline.
+The Lead Engineer further verified that the test Gold runtime was denied connection to `gym_v2_dev` specifically because it lacked `CONNECT` privilege (exit code 2). A temporary unauthorized `UPDATE` grant succeeded in an uncommitted transaction; the Gold validator rejected it with `ERROR: Existing Gold grants are incompatible.`, rollback succeeded, and the privilege was confirmed absent. Bronze, Silver, and Gold schema validators also succeeded without incompatibility errors, and temporary schema-verification objects were removed. This confirms current schema consistency; exact historical before-and-after restoration evidence remains unavailable. The Issue #22 executions are not tied to a captured implementation hash; see the Gold guide for details.
+
+These results cover only the checks described above; implementation alone does not establish complete end-to-end pipeline behavior.
 
 ### In development
 
-- **M1 — Manual Pipeline:** PostgreSQL storage, transformations, measurement history, and end-to-end validation.
+- **M1 — Manual Pipeline:** Further database verification and end-to-end validation.
 - **M2 — Power BI Dashboard:** Exercise progression, workout duration, weekly reporting, and manual refresh.
 - **M3 — Daily Automation:** Scheduled execution, dashboard refresh, monitoring, and recovery.
 
-Live workout extraction has not been executed. All 33 pipeline acceptance cases remain **Not run**.
+All 33 pipeline acceptance cases remain **Not run**.
 
 ## Public access and data privacy
 
@@ -54,6 +58,9 @@ A preliminary security review found no confirmed exposure of private data. This 
 - [Notion field mapping](docs/notion-field-map.md)
 - [Notion schema verification](docs/notion-schema-verification.md)
 - [Notion workout extraction](docs/notion-workout-extraction.md)
+- [Bronze ingestion](docs/bronze-ingestion.md)
+- [Silver validation and measurement history](docs/silver-transformation.md)
+- [Gold publication](docs/gold-publication.md)
 - [Definition of Done and acceptance criteria](docs/definition-of-done.md)
 
 ## AI-assisted development
