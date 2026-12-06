@@ -53,6 +53,50 @@ def test_b01_explicit_connection_parameters(connection_case, environment, expect
     assert case.env == before
 
 
+@pytest.mark.parametrize("environment,expected_database,expected_role", [
+    ("dev", "gym_v2_dev", "gym_v2_dev_gold_runtime"),
+    ("test", "gym_v2_test", "gym_v2_test_gold_runtime"),
+])
+def test_gold_connection_uses_only_the_dedicated_verified_runtime(
+        connection_case, environment, expected_database, expected_role):
+    """Gold selects its restricted role while retaining every connection safeguard."""
+    case = connection_case
+    case.cursor.fetchone.return_value = (expected_database, expected_role, expected_role)
+    before = deepcopy(case.env)
+    assert database.connect_database(environment, role="gold") is case.connection
+    case.driver.assert_called_once_with(
+        host="localhost", hostaddr="127.0.0.1", port=5432,
+        dbname=expected_database, user=expected_role, passfile=case.env["PGPASSFILE"],
+        require_auth="scram-sha-256", sslmode="disable", gssencmode="disable",
+        connect_timeout=5, options="-c search_path=pg_catalog",
+        application_name="gym_data_pipeline_v2", client_encoding="UTF8", autocommit=False,
+    )
+    case.cursor.execute.assert_called_once_with(
+        "SELECT pg_catalog.current_database(), session_user, current_user"
+    )
+    case.connection.rollback.assert_called_once_with()
+    case.connection.commit.assert_not_called()
+    case.connection.close.assert_not_called()
+    assert case.env == before
+
+
+@pytest.mark.parametrize("role", [None, "", "Gold", "admin", "postgres", True, 1, [], {}])
+def test_invalid_runtime_role_fails_before_credential_or_driver_access(connection_case, role):
+    """An arbitrary or administrator role cannot be selected through the connection API."""
+    connection_case.env.clear()
+    with pytest.raises(database.DatabaseConnectionError, match="runtime connection role"):
+        database.connect_database("test", role=role)
+    connection_case.driver.assert_not_called()
+
+
+def test_gold_connection_rejects_pipeline_role_identity(connection_case):
+    """The database must confirm the requested Gold identity before returning a connection."""
+    with pytest.raises(database.DatabaseConnectionError, match="could not be verified"):
+        database.connect_database("test", role="gold")
+    connection_case.connection.close.assert_called_once_with()
+    connection_case.connection.commit.assert_not_called()
+
+
 @pytest.mark.parametrize("environment", [None, "", "DEV", "production", False, 1, [], {}])
 def test_b12_invalid_environment_never_opens_connection(connection_case, environment):
     """Reject unsupported values before any driver or credential handling can occur."""

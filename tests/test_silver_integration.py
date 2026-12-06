@@ -1077,18 +1077,40 @@ def test_complete_runtime_privileges_and_guarded_denials(campaign):
                 "has_table_privilege(current_user, %s, 'DELETE')", (table, table)
             ).fetchone() == (False, False)
 
-        # PUBLIC is a pseudo-role: inspect ACL entries rather than resolving it as a role name.
+        # Compare exact direct grants, including the optional complete Gold
+        # installation, rather than accepting arbitrary grants to a known role.
         assert connection.execute("""
-            SELECT count(*) FROM (
-                SELECT a.grantee, a.is_grantable FROM pg_namespace n,
+            WITH expected(object_name, grantee, grantor, privilege_type, is_grantable) AS (
+                SELECT 'silver', 'gym_v2_test_owner'::regrole, 'gym_v2_test_owner'::regrole, p, false
+                    FROM unnest(ARRAY['USAGE','CREATE']) p
+                UNION ALL SELECT t, 'gym_v2_test_owner'::regrole, 'gym_v2_test_owner'::regrole, p, false
+                    FROM unnest(ARRAY['exercises','workout_sessions','exercise_entries','measurement_versions',
+                                      'relationship_history','validation_issues','processed_runs']) t
+                    CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) p
+                UNION ALL SELECT 'silver', 'gym_v2_test_runtime'::regrole, 'gym_v2_test_owner'::regrole, 'USAGE', false
+                UNION ALL SELECT t, 'gym_v2_test_runtime'::regrole, 'gym_v2_test_owner'::regrole, p, false
+                    FROM unnest(ARRAY['exercises','workout_sessions','exercise_entries','measurement_versions',
+                                      'relationship_history','validation_issues','processed_runs']) t
+                    CROSS JOIN unnest(ARRAY['SELECT','INSERT']) p
+                UNION ALL SELECT t, 'gym_v2_test_runtime'::regrole, 'gym_v2_test_owner'::regrole, 'UPDATE', false
+                    FROM unnest(ARRAY['exercises','workout_sessions','exercise_entries']) t
+                UNION ALL SELECT 'silver', to_regrole('gym_v2_test_gold_runtime'), 'gym_v2_test_owner'::regrole, 'USAGE', false
+                    WHERE to_regnamespace('gold') IS NOT NULL
+                UNION ALL SELECT t, to_regrole('gym_v2_test_gold_runtime'), 'gym_v2_test_owner'::regrole, 'SELECT', false
+                    FROM unnest(ARRAY['exercises','workout_sessions','exercise_entries','measurement_versions','processed_runs']) t
+                    WHERE to_regnamespace('gold') IS NOT NULL
+            ), actual AS (
+                SELECT 'silver'::text AS object_name, a.grantee, a.grantor, a.privilege_type, a.is_grantable FROM pg_namespace n,
                     LATERAL aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
                     WHERE n.nspname = 'silver'
                 UNION ALL
-                SELECT a.grantee, a.is_grantable FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
+                SELECT c.relname::text, a.grantee, a.grantor, a.privilege_type, a.is_grantable FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
                     LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
                     WHERE n.nspname = 'silver' AND c.relkind = 'r'
-            ) acl WHERE acl.grantee = 0 OR acl.is_grantable
-                OR acl.grantee NOT IN ('gym_v2_test_owner'::regrole, 'gym_v2_test_runtime'::regrole)
+            )
+            SELECT count(*) FROM expected e FULL JOIN actual a
+                USING (object_name, grantee, grantor, privilege_type, is_grantable)
+                WHERE e.object_name IS NULL OR a.object_name IS NULL
         """).fetchone() == (0,)
         assert connection.execute("""
             SELECT count(*) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid

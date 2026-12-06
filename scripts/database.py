@@ -10,13 +10,14 @@ class DatabaseConnectionError(RuntimeError):
     """A safe connection failure without driver details or credential locations."""
 
 
-def connect_database(environment: str) -> psycopg.Connection:
-    """Return an idle transactional connection for exactly ``dev`` or ``test``.
+def connect_database(environment: str, *, role: str = "pipeline") -> psycopg.Connection:
+    """Return an idle transactional pipeline or Gold connection for dev or test.
 
     Require an absolute PGPASSFILE path and reject other PG-prefixed settings.
     Libpq, not Python, reads the password file. Verify database, session identity,
     and effective identity before returning; close on failure and expose only a
     fixed DatabaseConnectionError. The caller owns commit/rollback and closing.
+    ``role`` must be exactly ``pipeline`` or ``gold``; it cannot select an owner.
     No retries, pooling, administrator connections, or data writes occur here.
     """
     environments = {
@@ -25,6 +26,8 @@ def connect_database(environment: str) -> psycopg.Connection:
     }
     if not isinstance(environment, str) or environment not in environments:
         raise DatabaseConnectionError("Choose an explicit supported database environment.")
+    if not isinstance(role, str) or role not in ("pipeline", "gold"):
+        raise DatabaseConnectionError("Choose a supported runtime connection role.")
 
     # Reject overrides rather than editing process-wide settings or allowing a
     # service file, password variable, host address, or options to change intent.
@@ -36,6 +39,8 @@ def connect_database(environment: str) -> psycopg.Connection:
         raise DatabaseConnectionError("Configure an absolute PostgreSQL password-file location.")
 
     database_name, runtime_role = environments[environment]
+    if role == "gold":
+        runtime_role = f"gym_v2_{environment}_gold_runtime"
     connection = None
     try:
         # Fix both hostname (password-file matching) and address (no DNS or
