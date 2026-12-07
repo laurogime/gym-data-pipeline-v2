@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from scripts import extract_notion_workouts as extractor
+from scripts import ingest_bronze as loader
 
 
 # These field expectations come from the approved task, not implementation constants.
@@ -210,6 +211,76 @@ def test_empty_sources_return_complete_empty_collections(service):
     result = extractor.extract_workouts(service["config"])
     assert set(result["sources"]) == {"exercise_entries", "workout_log", "exercise"}
     assert all(source["records"] == [] for source in result["sources"].values())
+
+
+@pytest.mark.parametrize("timestamp_kind", ["page_metadata", "mapped_property"])
+@pytest.mark.parametrize("invalid_indices", [(0, 1), (1, 0), (1,)], ids=["d1-first", "d1-reversed", "d2"])
+def test_required_entry_timestamps_stop_extraction_before_persistence(
+    service, monkeypatch, capsys, timestamp_kind, invalid_indices
+):
+    """D1/D2 reject either missing page metadata or a null mapped creation time."""
+    first = deepcopy(service["pages"]["exercise_entries"])
+    second = deepcopy(first)
+    second["id"] = "30000000-0000-4000-8000-000000000004"
+    entries = [first, second]
+    for index in invalid_indices:
+        if timestamp_kind == "page_metadata":
+            del entries[index]["created_time"]
+        else:
+            prop(entries[index], "created_time")["created_time"] = None
+    # Reverse D1 to exercise validation with the two malformed entries reordered.
+    if invalid_indices == (1, 0):
+        entries.reverse()
+    service["queries"]["exercise_entries"] = [(None, envelope(entries))]
+    queries = deepcopy(service["queries"])
+    properties = deepcopy(service["properties"])
+
+    with pytest.raises(extractor.ExtractionError, match=r"^Missing or malformed source timestamp\.$"):
+        extractor.extract_workouts(service["config"])
+    assert capsys.readouterr().out == ""
+
+    # Repeat through the real ingestion boundary with the same fake HTTP queues.
+    service["queries"] = queries
+    service["properties"] = properties
+    persist = Mock()
+    connect = Mock()
+    actual_extract = extractor.extract_workouts
+    timestamp_errors = []
+
+    def observe_extract(configuration):
+        """Record the safe extraction error before ingestion wraps it."""
+        try:
+            return actual_extract(configuration)
+        except extractor.ExtractionError as error:
+            timestamp_errors.append(str(error))
+            raise
+
+    monkeypatch.setattr(loader.extractor, "extract_workouts", observe_extract)
+    monkeypatch.setattr(loader, "persist_run", persist)
+    monkeypatch.setattr(loader, "connect_database", connect)
+    with pytest.raises(loader.LoaderError, match=r"^Ingestion failed safely\.$"):
+        loader.ingest(service["config"], "dev", allow_live_extraction=True)
+    assert timestamp_errors == ["Missing or malformed source timestamp."]
+    persist.assert_not_called()
+    connect.assert_not_called()
+    assert capsys.readouterr().out == ""
+
+
+def test_valid_entry_timestamps_reach_mocked_persistence(service, monkeypatch):
+    """Valid two-entry input reaches persistence, proving the rejection fixture is usable."""
+    first = deepcopy(service["pages"]["exercise_entries"])
+    second = deepcopy(first)
+    second["id"] = "30000000-0000-4000-8000-000000000004"
+    service["queries"]["exercise_entries"] = [(None, envelope([first, second]))]
+    persist = Mock(return_value=(False, 1))
+    connect = Mock()
+    monkeypatch.setattr(loader, "persist_run", persist)
+    monkeypatch.setattr(loader, "connect_database", connect)
+    result = loader.ingest(service["config"], "dev", allow_live_extraction=True)
+    assert result["status"] == "success"
+    assert result["record_count"] == 4
+    persist.assert_called_once()
+    connect.assert_not_called()
 
 
 def test_multiple_query_pages_preserve_all_records_exactly_once(service):

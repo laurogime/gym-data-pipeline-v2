@@ -2,7 +2,7 @@
 
 This guide records the local environment for [Issue #14](https://github.com/laurogime/gym-data-pipeline-v2/issues/14), milestone M1 — Manual pipeline. PostgreSQL was approved in [ADR-001](decisions/adr-001-database-selection.md). This setup does not implement ingestion, pipeline tables, transformations, or Python connectivity.
 
-All 33 pipeline acceptance cases in the [definition of done](definition-of-done.md) remain **Not run**. Installation and connection checks are not pipeline acceptance results.
+At Issue #14 verification, all 33 pipeline acceptance cases in the [definition of done](definition-of-done.md) were **Not run**. Installation and connection checks are not pipeline acceptance results; see the [current verification record](manual-pipeline-validation.md) for later evidence.
 
 ## Recorded evidence: Lead Engineer-executed checks
 
@@ -280,4 +280,4 @@ Expected: both return the corresponding role/database, with exit code `0` and no
 
 Development and synthetic-test databases are logically separated **within one PostgreSQL instance**. They share server configuration, service availability, resources, and administrator access. PostgreSQL roles are cluster-wide; the verified `CONNECT` restrictions concern only the two named Gym databases. This guide does not establish access restrictions for `postgres`, templates, or other databases across the cluster.
 
-Reproduction on a second Windows machine, backup restoration, Python connectivity, and pipeline execution have **not been tested**. The second-machine reproducibility criterion in Issue #14 therefore remains unverified. The recorded privilege-denial results have no retained exact error transcripts. No database setup commands, credential-file inspections, or pipeline acceptance tests were executed while authoring this guide; all 33 pipeline acceptance cases remain **Not run**.
+At Issue #14 verification, reproduction on a second Windows machine, backup restoration, Python connectivity, and pipeline execution had **not been tested**, and all 33 pipeline acceptance cases were **Not run**. The second-machine reproducibility criterion in Issue #14 remains unverified. The recorded privilege-denial results have no retained exact error transcripts. No database setup commands, credential-file inspections, or pipeline acceptance tests were executed while authoring this guide. See the [current verification record](manual-pipeline-validation.md) for subsequent evidence and limits.

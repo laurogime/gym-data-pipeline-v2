@@ -8,7 +8,7 @@ The project focuses on reliable data ingestion, historical data preservation, va
 
 ## Project status
 
-**Current phase: M1 — Manual Pipeline Development**
+**Current phase: M1 — Manual Pipeline Verification**
 
 ### Implemented
 
@@ -24,15 +24,17 @@ The project focuses on reliable data ingestion, historical data preservation, va
 
 The Lead Engineer further verified that the test Gold runtime was denied connection to `gym_v2_dev` specifically because it lacked `CONNECT` privilege (exit code 2). A temporary unauthorized `UPDATE` grant succeeded in an uncommitted transaction; the Gold validator rejected it with `ERROR: Existing Gold grants are incompatible.`, rollback succeeded, and the privilege was confirmed absent. Bronze, Silver, and Gold schema validators also succeeded without incompatibility errors, and temporary schema-verification objects were removed. This confirms current schema consistency; exact historical before-and-after restoration evidence remains unavailable. The Issue #22 executions are not tied to a captured implementation hash; see the Gold guide for details.
 
-These results cover only the checks described above; implementation alone does not establish complete end-to-end pipeline behavior.
+For Issue #24, the Lead Engineer reported an authorized manual Notion-to-Gold run, independent source and historical reconciliation, a synthetic acceptance campaign, an unchanged live rerun, and restoration into an isolated local database. A separate final targeted campaign reported **7 passed, 70 deselected in 7.78 seconds**; its inventory-scoped cleanup was independently verified by table counts. The [manual pipeline validation guide](docs/manual-pipeline-validation.md) records the evidence and its limits. Those historical executions are not independently bound to captured working-tree content hashes, and live enumeration does not establish an atomic Notion snapshot or access to deleted or inaccessible pages.
+
+These results cover only the checks described above; implementation alone does not establish complete end-to-end pipeline or dashboard behavior.
 
 ### In development
 
-- **M1 — Manual Pipeline:** Further database verification and end-to-end validation.
+- **M1 — Manual Pipeline:** Review case-level evidence and remaining verification limits.
 - **M2 — Power BI Dashboard:** Exercise progression, workout duration, weekly reporting, and manual refresh.
 - **M3 — Daily Automation:** Scheduled execution, dashboard refresh, monitoring, and recovery.
 
-All 33 pipeline acceptance cases remain **Not run**.
+The [acceptance checklist](docs/definition-of-done.md) records 26 verified cases, two partially verified cases, and five Power BI cases not run. All 28 M1-specific case requirements have supporting evidence; the dashboard portions of N1/N4 and cases P1–P5 remain M2 scope. Owner approval and merge remain pending.
 
 ## Public access and data privacy
 
@@ -61,6 +63,7 @@ A preliminary security review found no confirmed exposure of private data. This 
 - [Bronze ingestion](docs/bronze-ingestion.md)
 - [Silver validation and measurement history](docs/silver-transformation.md)
 - [Gold publication](docs/gold-publication.md)
+- [Manual pipeline validation](docs/manual-pipeline-validation.md)
 - [Definition of Done and acceptance criteria](docs/definition-of-done.md)
 
 ## AI-assisted development
