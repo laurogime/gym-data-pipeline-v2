@@ -4,7 +4,9 @@ The Issue #10 extractor retrieves accessible Exercise Entries, Workout Log, and
 Exercise records for future ingestion. It preserves source values, including
 Set 3, null measurements, incomplete weight/repetition pairs, and checkbox values.
 It performs no Gold calculations, cleaning, history comparisons, database loading,
-or Notion writes. All 33 pipeline acceptance cases remain **Not run**.
+or Notion writes. At the time of this extractor's verification, all 33 pipeline
+acceptance cases were **Not run**. See the [current verification record](manual-pipeline-validation.md)
+for later evidence.
 
 ## Interface and setup
 

@@ -1,6 +1,6 @@
 # Python connectivity and the Bronze database
 
-[Issue #16](https://github.com/laurogime/gym-data-pipeline-v2/issues/16) added a runtime connection module and reproducible Bronze definitions for the local PostgreSQL environment. [Issue #18](bronze-ingestion.md) adds a loader and the `source_manifest` schema upgrade. All 33 cases in the [definition of done](definition-of-done.md) remain **Not run**.
+[Issue #16](https://github.com/laurogime/gym-data-pipeline-v2/issues/16) added a runtime connection module and reproducible Bronze definitions for the local PostgreSQL environment. [Issue #18](bronze-ingestion.md) adds a loader and the `source_manifest` schema upgrade. At that time, all 33 cases in the [definition of done](definition-of-done.md) were **Not run**; see the [current verification record](manual-pipeline-validation.md) for later evidence.
 
 Prerequisites are [ADR-001](decisions/adr-001-database-selection.md), the [Windows PostgreSQL setup](local-postgresql-setup.md), and the [extractor's output contract](notion-workout-extraction.md). The recorded server baseline is PostgreSQL 18.7. Setup uses PostgreSQL 18 catalogs, including its NOT NULL constraint metadata.
 
@@ -131,7 +131,7 @@ With the PostgreSQL integration opt-in unset, run the requested regression and o
 
 ### Recorded Lead Engineer verification
 
-The following records the Lead Engineer's completed execution on PostgreSQL **18.7**, as supplied for this evidence update. The implementation agent did not rerun database setup, real database connections, or administrator checks. The Issue #16 checks are separate from the 33 broader pipeline acceptance cases, which remain **Not run**.
+The following records the Lead Engineer's completed execution on PostgreSQL **18.7**, as supplied for this evidence update. The implementation agent did not rerun database setup, real database connections, or administrator checks. The Issue #16 checks are separate from the 33 broader pipeline acceptance cases, which were **Not run** at that time. See the [current verification record](manual-pipeline-validation.md) for subsequent results.
 
 | Execution | Actual result |
 | --- | --- |
@@ -404,4 +404,4 @@ Expected: identity `gym_v2_test / gym_v2_test_runtime / gym_v2_test_runtime`, th
 
 The Lead Engineer completed PostgreSQL setup, connectivity, integration tests, independent test-schema inspection, and manual B09 verification as recorded above. For Issue #18, the Lead Engineer also verified legacy migration and preservation, repeat migration, test and development column definitions, runtime ownership and privileges, and the development upgrade. Fresh schema creation and deliberate schema drift rejection were not run and were deferred with Lead Engineer approval; a complete independent before-and-after catalog comparison was not performed. See the [Issue #18 evidence](bronze-ingestion.md) for the test results and additional verification. Those database operations remain **unexecuted by the implementation agent**. The dev/test databases still share one instance; cluster-wide access isolation is not established here.
 
-The Lead Engineer reported an authorized live ingestion and reconciliation of the manifest and database counts for all three sources; this confirms internal extraction and persistence counts, not an atomic Notion snapshot. Backups were created, but restoration has not been tested. Durable recovery after process termination is unimplemented, and second-machine reproduction remains untested. There is no Silver or Gold implementation, Power BI report, or scheduling, and end-to-end pipeline execution has not been verified. All 33 broader pipeline acceptance cases remain **Not run**.
+The Lead Engineer reported an authorized live ingestion and reconciliation of the manifest and database counts for all three sources; this confirms internal extraction and persistence counts, not an atomic Notion snapshot. At the Issue #18 evidence update, backups had been created but restoration had not been tested, Silver, Gold, a Power BI report, and scheduling were not yet implemented, end-to-end pipeline execution had not been verified, and all 33 broader pipeline acceptance cases were **Not run**. Durable recovery after process termination is unimplemented, and second-machine reproduction remains untested. See the [current verification record](manual-pipeline-validation.md) for later restoration and pipeline evidence and its limitations.

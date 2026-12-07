@@ -1,6 +1,6 @@
 # Silver validation and measurement history
 
-Issue #20 defines a PostgreSQL transformation of committed Bronze observations. It does not contact Notion, perform Gold calculations, publish a dashboard, or schedule work. All 33 broader [pipeline acceptance cases](definition-of-done.md) remain **Not run**. The procedures below are reproducible owner instructions; separately reported Lead Engineer execution evidence appears in [Verification evidence](#verification-evidence).
+Issue #20 defines a PostgreSQL transformation of committed Bronze observations. It does not contact Notion, perform Gold calculations, publish a dashboard, or schedule work. At Issue #20 verification, all 33 broader [pipeline acceptance cases](definition-of-done.md) were **Not run**; see the [current verification record](manual-pipeline-validation.md) for later evidence. The procedures below are reproducible owner instructions; separately reported Lead Engineer execution evidence appears in [Verification evidence](#verification-evidence).
 
 ## Tables and lineage
 
@@ -262,4 +262,4 @@ The Lead Engineer independently reported these executed checks. The implementati
 
 ## Verification limits
 
-The development rerun comparison covered counts, not complete row-level contents. Backup restoration and second-machine reproduction remain unverified. Runtime INSERT privileges do not establish database-enforced historical immutability. Missing mapped timestamps were tested using synthetic Bronze fixtures, not end-to-end Notion extraction. Incomplete-pair progression eligibility and other Gold calculations, Power BI, and automation remain outside Issue #20. All 33 broader pipeline acceptance cases remain **Not run**.
+The development rerun comparison covered counts, not complete row-level contents. Backup restoration and all 33 broader pipeline acceptance cases were unverified at Issue #20; see the [current verification record](manual-pipeline-validation.md) for later evidence and its limits. Second-machine reproduction remains unverified. Runtime INSERT privileges do not establish database-enforced historical immutability. Missing mapped timestamps were tested using synthetic Bronze fixtures, not end-to-end Notion extraction. Incomplete-pair progression eligibility and other Gold calculations, Power BI, and automation remain outside Issue #20.

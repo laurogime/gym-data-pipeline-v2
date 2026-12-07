@@ -1,6 +1,6 @@
 # Notion-to-PostgreSQL Bronze ingestion
 
-Issue #18 connects the existing read-only Notion extractor to the local Bronze database. It keeps complete extracted observations and their source lineage; it does not clean measurements, resolve relations, implement Silver or Gold, or publish a dashboard. Issue #16's historical verification is recorded in the [Bronze database guide](bronze-database.md). All 33 broader [pipeline acceptance cases](definition-of-done.md) remain **Not run**.
+Issue #18 connects the existing read-only Notion extractor to the local Bronze database. It keeps complete extracted observations and their source lineage; it does not clean measurements, resolve relations, implement Silver or Gold, or publish a dashboard. Issue #16's historical verification is recorded in the [Bronze database guide](bronze-database.md). At Issue #18 verification, all 33 broader [pipeline acceptance cases](definition-of-done.md) were **Not run**; see the [current verification record](manual-pipeline-validation.md) for later evidence.
 
 ## Flow and data contract
 
@@ -234,9 +234,9 @@ The following results were reported by the Lead Engineer as independently execut
 - Legacy schema migration passed, preserving the legacy run and observations with the legacy manifest still NULL. Repeated migration and data preservation passed. Test and development column definitions, runtime ownership and SELECT/INSERT permissions, and runtime UPDATE/DELETE restrictions passed verification.
 - The synthetic inventory contained **115 unique valid UUIDs**. Scoped synthetic cleanup passed, and independent runtime verification found zero remaining runs and observations from that inventory.
 - Development schema upgrade passed. Authorized live ingestion passed on its first persistence attempt; live manifest and database counts reconciled for all three sources. This reconciliation confirms internal extraction and persistence counts, not an atomic Notion snapshot.
-- Pre-migration and post-ingestion backups were successfully created. The post-ingestion backup was verified as nonempty and excluded from Git. Restoration was not tested.
+- Pre-migration and post-ingestion backups were successfully created. The post-ingestion backup was verified as nonempty and excluded from Git. Restoration was not tested during Issue #18 verification; see the [current verification record](manual-pipeline-validation.md) for later restoration evidence and its limits.
 
-Fresh schema creation and deliberate schema drift rejection remain **Not run**, deferred with Lead Engineer approval. A complete independent before-and-after catalog comparison was not performed. Backup restoration, second-machine reproduction, and all 33 broader pipeline acceptance cases remain untested; the latter remain **Not run**. Durable recovery after process termination remains unimplemented.
+Fresh schema creation and deliberate schema drift rejection remained **Not run** at Issue #18 verification, deferred with Lead Engineer approval. A complete independent before-and-after catalog comparison was not performed. Backup restoration, second-machine reproduction, and all 33 broader pipeline acceptance cases were untested at that time. Durable recovery after process termination remains unimplemented, and second-machine reproduction remains unverified. See the [current verification record](manual-pipeline-validation.md) for subsequent results and remaining limits.
 
 ## Troubleshooting and limits
 
@@ -244,6 +244,6 @@ Fresh schema creation and deliberate schema drift rejection remain **Not run**, 
 - Database failure: confirm the upgraded schema, explicit environment, service readiness, protected runtime password-file configuration, and role permissions. Safe errors deliberately suppress driver details. Do not grant broader privileges to make a test pass.
 - Replay mismatch or missing manifest: stop and investigate locally; never append a repair to an existing run. A new logical extraction requires a new run UUID.
 - Inventory or cleanup failure: stop owner verification and retain generated IDs for narrowly scoped recovery. Do not treat an interrupted test as cleaned up until a separate transaction confirms zero rows.
-- Extractor pagination is not an atomic Notion snapshot and cannot prove no concurrent changes or deletions. There is no deletion reconciliation, durable in-flight recovery, backup-restoration proof, second-machine reproduction, Silver/Gold logic, dashboard, or scheduling here.
+- Extractor pagination is not an atomic Notion snapshot and cannot prove no concurrent changes or deletions. This issue did not provide deletion reconciliation, durable in-flight recovery, backup-restoration proof, second-machine reproduction, Silver/Gold logic, a dashboard, or scheduling. See the [current verification record](manual-pipeline-validation.md) for subsequent evidence and remaining limits.
 
 The implementation agent did not execute live Notion extraction, real PostgreSQL integration tests, or schema setup/upgrade. The separate Lead Engineer results are recorded above; passing offline mocks alone does not establish live database behavior.

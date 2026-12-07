@@ -1343,6 +1343,184 @@ def test_count_preserving_corruption_is_rejected_and_exact_rows_restored(campaig
     assert campaign.snapshot() == original_snapshot
 
 
+def test_issue24_final_progression_sessions_and_exercises(campaign):
+    """E1-E4 preserve four distinct session/exercise pairs and winning sets."""
+    sessions = campaign.extraction["sources"]["workout_log"]["records"]
+    exercises = campaign.extraction["sources"]["exercise"]["records"]
+    entries = campaign.extraction["sources"]["exercise_entries"]["records"]
+    for number in range(2):
+        session = deepcopy(sessions[0])
+        session["page_id"] = str(uuid4())
+        sessions.append(session)
+    exercise = deepcopy(exercises[0])
+    exercise["page_id"] = str(uuid4())
+    exercises.append(exercise)
+    labels = [(session, "session_name", f"Push Day {index:02}")
+              for index, session in enumerate(sessions, 1)]
+    labels.extend([(exercises[0], "exercise_name", "Bench press"),
+                   (exercises[1], "exercise_name", "Shoulder press")])
+    for record, field, name in labels:
+        record["properties"][field]["value"] = [{"type": "text", "text": {"content": name},
+                                                   "plain_text": name}]
+
+    # The expected identities are defined independently of the query and its ordering.
+    fixtures = [
+        (sessions[0], exercises[0], (60, 10), (65, 6), (65, 6, 2)),
+        (sessions[0], exercises[1], (30, 8), (27.5, 12), (30, 8, 1)),
+        (sessions[1], exercises[0], (62.5, 8), (60, 10), (62.5, 8, 1)),
+        (sessions[2], exercises[0], (65, 10), (67.5, 5), (67.5, 5, 2)),
+    ]
+    template = deepcopy(campaign.entry)
+    entries.clear()
+    expected = set()
+    for session, exercise, first, second, winner in fixtures:
+        entry = deepcopy(template)
+        entry["page_id"] = str(uuid4())
+        props = entry["properties"]
+        props["workout_log"]["value"] = [{"id": session["page_id"]}]
+        props["exercise"]["value"] = [{"id": exercise["page_id"]}]
+        for number, pair in enumerate((first, second), 1):
+            props[f"set_{number}_weight"]["value"], props[f"set_{number}_reps"]["value"] = pair
+        entries.append(entry)
+        expected.add((UUID(session["page_id"]), UUID(exercise["page_id"]),
+                      Decimal(str(winner[0])), Decimal(str(winner[1])), UUID(entry["page_id"]), winner[2]))
+    campaign.persist()
+    gold.publish("test")
+    rows = campaign.read("SELECT workout_session_id, exercise_id, weight_kg, reps, winning_entry_id, "
+                         "winning_set_number FROM gold.exercise_progression WHERE workout_session_id = ANY(%s)",
+                         ([UUID(session["page_id"]) for session in sessions],))
+    assert len(rows) == 4
+    assert set(rows) == expected
+
+
+def test_issue24_final_winning_entry_and_set(campaign):
+    """E7 identifies Entry B and its first set when entries compete."""
+    session = campaign.extraction["sources"]["workout_log"]["records"][0]
+    exercise = campaign.extraction["sources"]["exercise"]["records"][0]
+    for record, field, name in [(session, "session_name", "Pull Day 01"),
+                                (exercise, "exercise_name", "Row machine")]:
+        record["properties"][field]["value"] = [{"type": "text", "text": {"content": name},
+                                                   "plain_text": name}]
+    campaign.set_pair(40, 8)
+    campaign.set_pair(37.5, 12, 2)
+    other = deepcopy(campaign.entry)
+    other["page_id"] = str(uuid4())
+    other["properties"]["set_1_reps"]["value"] = 10
+    other["properties"]["set_2_weight"]["value"] = 35
+    other["properties"]["set_2_reps"]["value"] = 15
+    campaign.extraction["sources"]["exercise_entries"]["records"].append(other)
+    campaign.persist()
+    gold.publish("test")
+    assert campaign.read("SELECT exercise_id, weight_kg, reps, winning_entry_id, winning_set_number "
+                         "FROM gold.exercise_progression WHERE workout_session_id = %s",
+                         (campaign.ids["workout_log"],)) == [
+                             (campaign.ids["exercise"], Decimal("40"), Decimal("10"), UUID(other["page_id"]), 1)]
+
+
+@pytest.mark.parametrize("start,end,status,duration", [
+    (datetime(2026, 1, 5, 23, 50, tzinfo=timezone(timedelta(hours=8))),
+     datetime(2026, 1, 6, 0, 20, tzinfo=timezone(timedelta(hours=8))), "VALID", Decimal("1800")),
+    (datetime(2026, 1, 5, 8, 0, tzinfo=timezone(timedelta(hours=8))),
+     datetime(2026, 1, 5, 18, 0, tzinfo=timezone(timedelta(hours=8))), "VALID", Decimal("36000")),
+    (datetime(2026, 1, 5, 8, 0, tzinfo=timezone(timedelta(hours=8))),
+     datetime(2026, 1, 5, 18, 0, 1, tzinfo=timezone(timedelta(hours=8))), "INVALID", None),
+], ids=["D6-local-midnight", "D7-ten-hours", "D8-over-ten-hours"])
+def test_issue24_final_local_duration_boundaries(campaign, start, end, status, duration):
+    """D6-D8 check exact Manila local times, entry counts and saved durations."""
+    # Manila is UTC+08:00 on these dates; the offset avoids a platform tzdata dependency.
+    other = deepcopy(campaign.entry)
+    other["page_id"] = str(uuid4())
+    campaign.entry["properties"]["created_time"]["value"] = start.isoformat()
+    other["properties"]["created_time"]["value"] = end.isoformat()
+    campaign.extraction["sources"]["exercise_entries"]["records"].append(other)
+    campaign.persist()
+    gold.publish("test")
+    assert campaign.read("SELECT eligible_entry_count, timestamped_entry_count, earliest_entry_at, latest_entry_at, "
+                         "duration_status, duration_seconds FROM gold.workout_duration WHERE workout_session_id = %s",
+                         (campaign.ids["workout_log"],)) == [(2, 2, start, end, status, duration)]
+
+
+@pytest.mark.parametrize("link_kind,reason", [
+    ("missing", "workout_relation_missing"),
+    ("unresolved", "workout_relation_unresolved"),
+], ids=["N5-missing", "N6-unresolved"])
+def test_issue24_final_link_recovery(campaign, link_kind, reason):
+    """N5/N6 retain invalid observations and recover them without duplicate versions."""
+    valid = deepcopy(campaign.entry)
+    valid["page_id"] = str(uuid4())
+    campaign.set_pair(65, 8)
+    campaign.set_pair(None, None, 2)
+    campaign.entry["properties"]["created_time"]["value"] = "2026-01-05T00:10:00Z"
+    valid["properties"]["created_time"]["value"] = "2026-01-05T00:00:00Z"
+    missing_session = uuid4()
+    target = [] if link_kind == "missing" else [{"id": str(missing_session)}]
+    campaign.entry["properties"]["workout_log"]["value"] = target
+    campaign.extraction["sources"]["exercise_entries"]["records"].append(valid)
+    entry_id = campaign.ids["exercise_entries"]
+    session_id = campaign.ids["workout_log"]
+    exercise_id = campaign.ids["exercise"]
+    initial_entry = deepcopy(campaign.entry)
+    initial_run = campaign.persist()
+    gold.publish("test")
+    assert campaign.read("SELECT payload FROM bronze.source_records WHERE run_id = %s AND page_id = %s",
+                         (initial_run, entry_id), role="runtime") == [(initial_entry,)]
+    issue_query = "SELECT reason FROM silver.validation_issues WHERE run_id = %s AND page_id = %s"
+    assert (reason,) in campaign.read(issue_query, (initial_run, entry_id), role="runtime")
+    assert campaign.read("SELECT reporting_eligible FROM silver.exercise_entries WHERE page_id = %s",
+                         (entry_id,), role="runtime") == [(False,)]
+    progression = ("SELECT workout_session_id, exercise_id, weight_kg, reps, winning_entry_id, winning_set_number "
+                   "FROM gold.exercise_progression WHERE workout_session_id = %s")
+    assert campaign.read(progression, (session_id,)) == [
+        (session_id, exercise_id, Decimal("60"), Decimal("8"), UUID(valid["page_id"]), 1)]
+    assert campaign.read("SELECT count(*) FROM gold.exercise_progression WHERE winning_entry_id = %s",
+                         (entry_id,)) == [(0,)]
+    duration_query = ("SELECT eligible_entry_count, timestamped_entry_count, duration_status, duration_seconds "
+                      "FROM gold.workout_duration WHERE workout_session_id = %s")
+    assert campaign.read(duration_query, (session_id,)) == [(1, 1, "INSUFFICIENT_DATA", None)]
+
+    if link_kind == "missing":
+        campaign.entry["properties"]["workout_log"]["value"] = [{"id": str(session_id)}]
+        recovered_session = session_id
+    else:
+        # Resolve the original target by introducing that exact page, not by changing the entry.
+        session = deepcopy(campaign.extraction["sources"]["workout_log"]["records"][0])
+        session["page_id"] = str(missing_session)
+        campaign.extraction["sources"]["workout_log"]["records"].append(session)
+        assert campaign.entry == initial_entry
+        recovered_session = missing_session
+    assert campaign.entry["page_id"] == initial_entry["page_id"]
+    for field in ("set_1_weight", "set_1_reps", "set_2_weight", "set_2_reps"):
+        assert campaign.entry["properties"][field] == initial_entry["properties"][field]
+    corrected_run = campaign.persist()
+    gold.publish("test")
+    assert campaign.read("SELECT reporting_eligible FROM silver.exercise_entries WHERE page_id = %s",
+                         (entry_id,), role="runtime") == [(True,)]
+    assert campaign.read(progression, (recovered_session,)) == [
+        (recovered_session, exercise_id, Decimal("65"), Decimal("8"), entry_id, 1)]
+    if link_kind == "missing":
+        assert campaign.read(duration_query, (session_id,)) == [(2, 2, "VALID", Decimal("600"))]
+    else:
+        assert campaign.read(duration_query, (recovered_session,)) == [(1, 1, "INSUFFICIENT_DATA", None)]
+        assert campaign.read(progression, (session_id,)) == [
+            (session_id, exercise_id, Decimal("60"), Decimal("8"), UUID(valid["page_id"]), 1)]
+        assert campaign.read(duration_query, (session_id,)) == [(1, 1, "INSUFFICIENT_DATA", None)]
+    assert campaign.read("SELECT payload FROM bronze.source_records WHERE run_id = %s AND page_id = %s",
+                         (initial_run, entry_id), role="runtime") == [(initial_entry,)]
+    assert (reason,) in campaign.read(issue_query, (initial_run, entry_id), role="runtime")
+    assert (reason,) not in campaign.read(issue_query, (corrected_run, entry_id), role="runtime")
+    assert campaign.read("SELECT workout_status FROM silver.relationship_history WHERE run_id = %s AND entry_id = %s",
+                         (initial_run, entry_id), role="runtime") == [(link_kind,)]
+    version_query = "SELECT * FROM silver.measurement_versions WHERE entry_id IN (%s, %s) ORDER BY entry_id, version_number"
+    ids = (entry_id, UUID(valid["page_id"]))
+    versions = campaign.read(version_query, ids, role="runtime")
+    assert len(versions) == 2
+    expected_progression = campaign.read(progression, (recovered_session,))
+    campaign.persist()
+    gold.publish("test")
+    assert campaign.read(version_query, ids, role="runtime") == versions
+    assert campaign.read(progression, (recovered_session,)) == expected_progression
+
+
 def test_corrupted_processed_bronze_history_blocks_publication(campaign):
     """G22: an inventoried appended observation violates the committed manifest.
 

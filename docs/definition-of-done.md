@@ -1,7 +1,9 @@
 # Gym Data Pipeline V2 — Acceptance checklist
 
 **Checklist status — Approved by the Lead Engineer**  
-**Execution status — Not run for every case below.** Confirmed expectations are not test results.
+**Execution history:** Before the Issue #24 campaign, every case below was recorded as **Not run**. Confirmed expectations are not test results.
+
+**Current evidence:** E1-E11, D1-D8, N2, N3, N5, N6 and R1-R3 are verified; D1/D2 follow the owner-approved clarification below. N1 and N4 are partially verified: their M1 assertions passed, while dashboard behavior remains pending M2. P1-P5 remain **Not run** in M2. In total, 26 cases are verified, two partially verified and five not run; all 28 M1-specific case requirements have supporting execution evidence. The [case-by-case evidence](manual-pipeline-validation.md#case-by-case-evidence) identifies each assertion and its limitations; these scoped M1 results do not establish full source-to-dashboard acceptance.
 
 Use synthetic workouts in a separate PostgreSQL test database. Run the same V2 pipeline and Gold build that will process real workouts. Compare the saved results with the expected results recorded here. Use a synthetic Power BI report for the dashboard checks. These are the agreed Gold, source-handling, recovery, and chart scenarios. They do not by themselves cover all release requirements.
 
@@ -42,6 +44,8 @@ Use exercise-entry creation timestamps for the duration estimate, not the Workou
 
 Use a different valid Workout Log link for each fixture and expect one output row per fixture session. Check thresholds against the actual elapsed time, before rounding for display.
 
+**Owner-approved D1/D2 clarification:** Required Notion creation timestamps remain strictly validated. A missing page creation timestamp or null mapped creation timestamp must cause upstream rejection before persistence. Separately, controlled synthetic Bronze records with insufficient mapped timestamps retain the original downstream `INSUFFICIENT_DATA` and NULL-duration expectations in the table. The two boundaries were verified separately; the controlled records do not pass through the normal loader.
+
 ## 3. Notion corrections and Workout Log links
 
 For N1–N4, use a valid session link. A measurement version belongs to a stable Notion exercise-entry page ID. The dashboard shows current results, not edit history.
@@ -77,7 +81,7 @@ Use a Workout Log page's creation time converted to `Asia/Manila` to determine t
 
 ## Remaining release coverage
 
-Before calling V2 ready, define separate checks for source extraction, historical reconciliation, and restoring a database backup. Keeping the last successful Gold results after a failed build does not verify backup restoration. These checks are not prerequisites for the repo skeleton.
+The original checklist required separate checks for source extraction, historical reconciliation, and restoring a database backup; retaining the last successful Gold results alone does not verify backup restoration. The [Issue #24 record](manual-pipeline-validation.md) describes the owner-executed checks and remaining limits, including incomplete historical baseline comparison and unverified second-machine recovery.
 
 ## Approval and handoff
 

@@ -1,6 +1,6 @@
 # Gold publication
 
-Issue #22 builds stored, reporting-ready Gold results from committed Silver history. The two reporting tables and their publication state are rebuilt in one transaction so readers retain the last successful publication if a later attempt fails. The daily view reads only published Gold rows. This issue does not implement Power BI, scheduling, or automated refresh. The [33 pipeline acceptance cases](definition-of-done.md) remain **Not run**.
+Issue #22 builds stored, reporting-ready Gold results from committed Silver history. The two reporting tables and their publication state are rebuilt in one transaction so readers retain the last successful publication if a later attempt fails. The daily view reads only published Gold rows. This issue does not implement Power BI, scheduling, or automated refresh. At Issue #22 verification, the [33 pipeline acceptance cases](definition-of-done.md) were **Not run**; see the [current verification record](manual-pipeline-validation.md) for later evidence.
 
 ## Reporting contracts
 
@@ -247,4 +247,4 @@ The Lead Engineer also verified that the test Gold runtime's connection to `gym_
 
 The Lead Engineer's final offline regression result was **858 passed, 212 skipped in 3.64 seconds**. An earlier offline run reported **858 passed, 212 skipped in 3.74 seconds**, with all PostgreSQL opt-ins disabled. These historical executions are not tied to a captured implementation or working-tree content hash. Authored synthetic tests and proposed owner procedures alone are not evidence of execution. The implementation agent did not perform live Gold publication, PostgreSQL setup, integration tests or cleanup.
 
-The runtime INSERT privileges do not enforce historical immutability, and an old publication cannot be fully reconstructed from mutable Silver data. Backup restoration and second-machine reproduction remain unverified. Power BI, scheduling and end-to-end acceptance remain outside this issue.
+The runtime INSERT privileges do not enforce historical immutability, and an old publication cannot be fully reconstructed from mutable Silver data. Backup restoration was unverified at Issue #22; see the [current verification record](manual-pipeline-validation.md) for later restoration evidence and its limits. Second-machine reproduction remains unverified. Power BI, scheduling and end-to-end acceptance remain outside this issue.

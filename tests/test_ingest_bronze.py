@@ -102,6 +102,60 @@ def test_preparation_preserves_complete_payload_and_inputs(fictional_data):
     assert (configuration, extraction) == original
 
 
+@pytest.mark.parametrize("invalid_count", [2, 1], ids=["D1-both", "D2-one"])
+@pytest.mark.parametrize("timestamp_kind", ["page-metadata", "mapped-property"])
+def test_required_entry_timestamps_rejected_before_persistence(
+    fictional_data, monkeypatch, invalid_count, timestamp_kind
+):
+    """Reject D1/D2 timestamp gaps during preparation and never persist invalid input."""
+    configuration, extraction = fictional_data
+    entries = extraction["sources"]["exercise_entries"]["records"]
+    second = deepcopy(entries[0])
+    second["page_id"] = "30000000-0000-4000-8000-000000000004"
+    entries.append(second)
+
+    # Prove this same two-entry fixture is valid before introducing only the timestamp gap.
+    original = deepcopy((configuration, extraction))
+    prepared = loader.prepare_extraction(configuration, extraction, RUN_ID, STARTED, COMPLETED)
+    assert len(prepared.observations) == 4
+    assert (configuration, extraction) == original
+
+    extract = Mock(return_value=extraction)
+    persist = Mock(return_value=(False, 1))
+    connect = Mock()
+    monkeypatch.setattr(loader.extractor, "extract_workouts", extract)
+    monkeypatch.setattr(loader, "persist_run", persist)
+    monkeypatch.setattr(loader, "connect_database", connect)
+    result = loader.ingest(configuration, "dev", allow_live_extraction=True)
+    assert result["status"] == "success" and result["record_count"] == 4
+    persist.assert_called_once()
+    persist.reset_mock()
+
+    # For D2 the valid first record is processed before the second record fails.
+    for entry in entries[-invalid_count:]:
+        if timestamp_kind == "page-metadata":
+            del entry["created_time"]
+        else:
+            entry["properties"]["created_time"]["value"] = None
+    invalid_input = deepcopy((configuration, extraction))
+    message = ("A source timestamp is missing or malformed" if timestamp_kind == "page-metadata"
+               else "Extraction could not be prepared safely")
+    with pytest.raises(loader.PreparationError, match=message) as error:
+        loader.prepare_extraction(configuration, extraction, RUN_ID, STARTED, COMPLETED)
+    if timestamp_kind == "mapped-property":
+        # Preparation sanitizes extractor errors, so assert the specific underlying cause too.
+        assert isinstance(error.value.__context__, loader.extractor.ExtractionError)
+        assert str(error.value.__context__) == "Missing or malformed source timestamp."
+    with pytest.raises(loader.PreparationError, match=message) as error:
+        loader.ingest(configuration, "dev", allow_live_extraction=True)
+    if timestamp_kind == "mapped-property":
+        assert isinstance(error.value.__context__, loader.extractor.ExtractionError)
+        assert str(error.value.__context__) == "Missing or malformed source timestamp."
+    assert (configuration, extraction) == invalid_input
+    persist.assert_not_called()
+    connect.assert_not_called()
+
+
 @pytest.mark.parametrize("mutation", ["missing", "extra", "bad_database", "bad_source", "parent", "parent_type"])
 def test_source_and_parent_inconsistencies_fail_before_database(fictional_data, monkeypatch, mutation):
     """L04/L05: reject mismatched source envelopes and page lineage before persistence."""
