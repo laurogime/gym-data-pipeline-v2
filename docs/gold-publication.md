@@ -54,6 +54,8 @@ After independent role/connection checks, invoke the reviewed setup as the admin
 
 Verify all definitions, owners, direct and effective privileges, role memberships, PUBLIC ACLs, and the absence of leftover scratch objects independently. Check SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER and MAINTAIN on each approved object; schema USAGE and CREATE; and database CONNECT, CREATE and TEMPORARY, including grant options. Check both Gym databases and confirm that the pipeline runtime has no Gold access. Compare results to the exact matrix above, including the two Silver tables from which Gold has no access. Repeat setup with inventoried synthetic data, compare complete rows and normalized definitions before and after, and reject intentional drift only under separate owner authorization. Stop on any discrepancy; never drop or silently repair objects to force setup to pass. Repeat development setup only with separate approval and suitable backups.
 
+The administrator creates the Gold definition-check reference schema with the Gold owner assigned, without temporarily granting that owner database CREATE. The reference schema is removed during successful setup or by transaction rollback on failure; verify that no such object remains.
+
 The Gold integration campaign includes `test_effective_privilege_matrix_and_direct_acls` and `test_permission_denials_use_valid_rollback_protected_operations` for independent catalog, effective-right and SQLSTATE checks. The recovered execution result and the separately verified privilege-drift and cross-environment probes are recorded below.
 
 ## Publication and recovery
@@ -107,10 +109,12 @@ Stop all test processes and writers. Confirm the retained inventory belongs only
 
 ```bash
 set +x
-mapfile -t inventory_values < <(.venv/Scripts/python.exe -B - "$inventory_path" <<'PY'
+if ! inventory_text="$(.venv/Scripts/python.exe -B - "$inventory_path" <<'PY'
 import json, sys, uuid
 
 def valid(value):
+    if not isinstance(value, str):
+        raise ValueError('Inventory ID is not a string')
     parsed = uuid.UUID(value)
     if parsed.version != 4 or str(parsed) != value:
         raise ValueError('Inventory ID is not a canonical version-4 UUID')
@@ -127,22 +131,21 @@ try:
             valid(value)
     if not runs or len(set(runs)) != len(runs) or any(not group for group in pages):
         raise ValueError('Inventory is empty or contains duplicate runs')
-    for group in (runs, *pages):
-        print(','.join(group))
+    sys.stdout.buffer.write('\n'.join(','.join(group) for group in (runs, *pages)).encode('ascii'))
 except (OSError, ValueError, TypeError, KeyError):
     print('Inventory validation failed; stop and investigate.', file=sys.stderr)
     sys.exit(1)
 PY
-)
+)"; then
+  printf '%s\n' 'Inventory validation failed.' >&2
+  exit 1
+fi
+# Remove Windows carriage returns before parsing values into shell array elements.
+inventory_text="${inventory_text//$'\r'/}"
+if [[ "$inventory_text" == *$'\r'* ]]; then printf '%s\n' 'Inventory transfer contains an unexpected carriage return.' >&2; exit 1; fi
+mapfile -t inventory_values <<< "$inventory_text"
+unset inventory_text
 if [ "${#inventory_values[@]}" -ne 4 ]; then printf '%s\n' 'Inventory validation failed.' >&2; exit 1; fi
-# Normalize only the terminal CR from Windows output, then reject any remaining CR without printing IDs.
-for index in 0 1 2 3; do
-  inventory_values[$index]="${inventory_values[$index]%$'\r'}"
-  if [[ "${inventory_values[$index]}" == *$'\r'* ]]; then
-    printf '%s\n' 'Inventory transfer contains an unexpected carriage return.' >&2
-    exit 1
-  fi
-done
 "$PSQL" -X -W -h localhost -p 5432 -U postgres -d gym_v2_test -v ON_ERROR_STOP=1 \
   -v "runs=${inventory_values[0]}" -v "entries=${inventory_values[1]}" \
   -v "sessions=${inventory_values[2]}" -v "exercises=${inventory_values[3]}"
@@ -210,6 +213,21 @@ BEGIN
     DELETE FROM silver.processed_runs WHERE run_id = ANY(v_runs);
     DELETE FROM bronze.source_records WHERE run_id = ANY(v_runs) AND page_id = ANY(v_entries || v_sessions || v_exercises);
     DELETE FROM bronze.ingestion_runs WHERE run_id = ANY(v_runs);
+    -- The campaign starts empty, so no rows may remain before committing cleanup.
+    IF EXISTS (SELECT 1 FROM bronze.ingestion_runs)
+       OR EXISTS (SELECT 1 FROM bronze.source_records)
+       OR EXISTS (SELECT 1 FROM silver.exercises)
+       OR EXISTS (SELECT 1 FROM silver.workout_sessions)
+       OR EXISTS (SELECT 1 FROM silver.exercise_entries)
+       OR EXISTS (SELECT 1 FROM silver.measurement_versions)
+       OR EXISTS (SELECT 1 FROM silver.relationship_history)
+       OR EXISTS (SELECT 1 FROM silver.validation_issues)
+       OR EXISTS (SELECT 1 FROM silver.processed_runs)
+       OR EXISTS (SELECT 1 FROM gold.exercise_progression)
+       OR EXISTS (SELECT 1 FROM gold.workout_duration)
+       OR EXISTS (SELECT 1 FROM gold.publication_state) THEN
+        RAISE EXCEPTION 'Cleanup left rows in the synthetic test database.';
+    END IF;
 END;
 $guard$;
 COMMIT;

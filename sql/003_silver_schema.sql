@@ -6,6 +6,10 @@ DECLARE
     owner_role text;
     runtime_role text;
     other_database text;
+    reporting_id oid;
+    other_reporting_id oid;
+    other_reporting_database text;
+    reporting_installed boolean;
     owner_id oid;
     runtime_id oid;
     gold_id oid;
@@ -56,6 +60,178 @@ BEGIN
         RAISE EXCEPTION 'Silver setup requires the approved Bronze owner and restricted database roles.';
     END IF;
 
+    -- A role with no local grants is unconfigured; a completely revoked former
+    -- installation is indistinguishable. Any grant requires the full contract.
+    other_reporting_database := CASE current_database() WHEN 'gym_v2_dev' THEN 'gym_v2_test' ELSE 'gym_v2_dev' END;
+    SELECT oid INTO reporting_id FROM pg_roles WHERE rolname = CASE current_database()
+        WHEN 'gym_v2_dev' THEN 'gym_v2_dev_reporting' ELSE 'gym_v2_test_reporting' END;
+    SELECT oid INTO other_reporting_id FROM pg_roles WHERE rolname = CASE current_database()
+        WHEN 'gym_v2_dev' THEN 'gym_v2_test_reporting' ELSE 'gym_v2_dev_reporting' END;
+    IF EXISTS (
+        SELECT 1 FROM pg_roles r WHERE r.oid IN (reporting_id, other_reporting_id)
+          AND (NOT r.rolcanlogin OR r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls
+               OR r.rolconnlimit = 0 OR (r.rolvaliduntil IS NOT NULL AND r.rolvaliduntil <= CURRENT_TIMESTAMP))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_auth_members WHERE member IN (reporting_id, other_reporting_id)
+           OR roleid IN (reporting_id, other_reporting_id)
+    ) OR EXISTS (
+        SELECT 1 FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass
+          AND refobjid IN (reporting_id, other_reporting_id) AND deptype = 'o'
+    ) OR EXISTS (
+        SELECT 1 FROM pg_database d, LATERAL aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+        WHERE d.datname IN (current_database(), other_reporting_database) AND a.grantee = 0
+    ) OR EXISTS (
+        SELECT 1 FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace,
+          LATERAL aclexplode(d.defaclacl) a
+        WHERE (d.defaclnamespace = 0 OR (n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'))
+          AND a.grantee IN (0, reporting_id, other_reporting_id)
+    ) THEN
+        RAISE EXCEPTION 'Reporting roles or managed database privileges are incompatible.';
+    END IF;
+
+    SELECT EXISTS (
+        SELECT 1 FROM pg_database d, LATERAL aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+        WHERE d.datname = current_database() AND a.grantee = reporting_id
+        UNION ALL
+        SELECT 1 FROM pg_namespace n, LATERAL aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+        WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND a.grantee = reporting_id
+        UNION ALL
+        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
+          LATERAL aclexplode(coalesce(c.relacl, acldefault(CASE WHEN c.relkind = 'S' THEN 's'::"char" ELSE 'r'::"char" END, c.relowner))) a
+        WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+          AND c.relkind IN ('r','p','v','m','f','S') AND a.grantee = reporting_id
+        UNION ALL
+        SELECT 1 FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace, LATERAL aclexplode(a.attacl) x
+        WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND x.grantee = reporting_id
+    ) INTO reporting_installed;
+
+    -- Exact direct ACLs retain grantors and grant options and reject partial
+    -- installations, opposite-environment grants, and extra application objects.
+    IF EXISTS (
+        WITH expected(grantee, grantor, privilege_type, is_grantable) AS (
+            SELECT reporting_id, datdba, 'CONNECT'::text, false FROM pg_database
+            WHERE datname = current_database() AND reporting_installed
+        ), actual AS (
+            SELECT a.grantee, a.grantor, a.privilege_type, a.is_grantable
+            FROM pg_database d, LATERAL aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+            WHERE d.datname = current_database() AND a.grantee IN (reporting_id, other_reporting_id)
+        ) SELECT 1 FROM expected e FULL JOIN actual a USING (grantee, grantor, privilege_type, is_grantable)
+          WHERE e.grantee IS NULL OR a.grantee IS NULL
+    ) OR EXISTS (
+        WITH expected(scope, object_name, grantee, grantor, privilege_type, is_grantable) AS (
+            SELECT 'gold'::text, 'gold'::text, reporting_id, owner_id, 'USAGE'::text, false WHERE reporting_installed
+            UNION ALL SELECT 'gold', t, reporting_id, owner_id, 'SELECT', false
+              FROM unnest(ARRAY['daily_exercise_progression','workout_duration','publication_state']) t WHERE reporting_installed
+        ), actual AS (
+            SELECT n.nspname::text AS scope, n.nspname::text AS object_name,
+                   a.grantee, a.grantor, a.privilege_type, a.is_grantable
+            FROM pg_namespace n, LATERAL aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+            WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND a.grantee IN (reporting_id, other_reporting_id)
+            UNION ALL
+            SELECT n.nspname::text, c.relname::text, a.grantee, a.grantor, a.privilege_type, a.is_grantable
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
+              LATERAL aclexplode(coalesce(c.relacl, acldefault(CASE WHEN c.relkind = 'S' THEN 's'::"char" ELSE 'r'::"char" END, c.relowner))) a
+            WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+              AND c.relkind IN ('r','p','v','m','f','S') AND a.grantee IN (reporting_id, other_reporting_id)
+        ) SELECT 1 FROM expected e FULL JOIN actual a USING (scope, object_name, grantee, grantor, privilege_type, is_grantable)
+          WHERE e.scope IS NULL OR a.scope IS NULL
+    ) OR EXISTS (
+        SELECT 1 FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace, LATERAL aclexplode(a.attacl) x
+        WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND x.grantee IN (0, reporting_id, other_reporting_id)
+    ) OR EXISTS (
+        -- Explicit routine/type grants are not part of the reporting contract.
+        -- PUBLIC defaults remain available where PostgreSQL normally permits them.
+        SELECT 1 FROM pg_proc p, LATERAL aclexplode(p.proacl) a
+        WHERE a.grantee IN (reporting_id, other_reporting_id)
+        UNION ALL
+        SELECT 1 FROM pg_type t, LATERAL aclexplode(t.typacl) a
+        WHERE a.grantee IN (reporting_id, other_reporting_id)
+    ) THEN
+        RAISE EXCEPTION 'Reporting grants are incomplete or incompatible.';
+    END IF;
+
+    -- Effective checks catch PUBLIC privileges and access outside the three
+    -- managed schemas, including grants at individual-column granularity.
+    IF (reporting_id IS NOT NULL AND (
+           has_database_privilege(reporting_id, other_reporting_database, 'CONNECT,CREATE,TEMPORARY')
+        OR has_database_privilege(reporting_id, current_database(), 'CREATE,TEMPORARY')
+        OR has_database_privilege(reporting_id, current_database(), 'CONNECT WITH GRANT OPTION')
+        OR (has_database_privilege(reporting_id, current_database(), 'CONNECT') IS DISTINCT FROM reporting_installed)
+    )) OR (other_reporting_id IS NOT NULL AND has_database_privilege(other_reporting_id, current_database(), 'CONNECT,CREATE,TEMPORARY'))
+    OR EXISTS (
+        SELECT 1 FROM pg_namespace n CROSS JOIN pg_roles r
+        WHERE r.oid IN (reporting_id, other_reporting_id) AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+          AND (has_schema_privilege(r.oid, n.oid, 'CREATE')
+            OR has_schema_privilege(r.oid, n.oid, 'USAGE WITH GRANT OPTION')
+            OR (n.nspname IN ('bronze','silver') AND has_schema_privilege(r.oid, n.oid, 'USAGE'))
+            OR (n.nspname = 'gold' AND has_schema_privilege(r.oid, n.oid, 'USAGE')
+                IS DISTINCT FROM (r.oid = reporting_id AND reporting_installed)))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN pg_roles r
+        WHERE r.oid IN (reporting_id, other_reporting_id) AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+          AND c.relkind IN ('r','p','v','m','f') AND (
+            has_table_privilege(r.oid, c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+            OR has_table_privilege(r.oid, c.oid, 'SELECT WITH GRANT OPTION')
+            OR (has_table_privilege(r.oid, c.oid, 'SELECT') IS DISTINCT FROM
+                (r.oid = reporting_id AND reporting_installed AND n.nspname = 'gold'
+                 AND c.relname IN ('daily_exercise_progression','workout_duration','publication_state')))
+            OR has_any_column_privilege(r.oid, c.oid, 'INSERT,UPDATE,REFERENCES')
+            OR (has_any_column_privilege(r.oid, c.oid, 'SELECT') AND NOT
+                (r.oid = reporting_id AND reporting_installed AND n.nspname = 'gold'
+                 AND c.relname IN ('daily_exercise_progression','workout_duration','publication_state')))
+          )
+    ) OR EXISTS (
+        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN pg_roles r
+        WHERE r.oid IN (reporting_id, other_reporting_id) AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+          AND c.relkind = 'S' AND has_sequence_privilege(r.oid, c.oid, 'USAGE,SELECT,UPDATE')
+    ) OR EXISTS (
+        -- Grant options are forbidden even when a routine's schema is hidden;
+        -- callable security-definer routines could bypass restricted tables.
+        SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace CROSS JOIN pg_roles r
+        WHERE r.oid IN (reporting_id, other_reporting_id)
+          AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+          AND (has_function_privilege(r.oid, p.oid, 'EXECUTE WITH GRANT OPTION')
+            OR (p.prosecdef AND has_schema_privilege(r.oid, n.oid, 'USAGE')
+                AND has_function_privilege(r.oid, p.oid, 'EXECUTE')))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace CROSS JOIN pg_roles r
+        WHERE r.oid IN (reporting_id, other_reporting_id)
+          AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+          AND has_type_privilege(r.oid, t.oid, 'USAGE WITH GRANT OPTION')
+    ) OR EXISTS (
+        -- PostgreSQL also permits grant options on these non-table objects.
+        SELECT 1 FROM pg_tablespace t CROSS JOIN pg_roles r
+        WHERE r.oid IN (reporting_id, other_reporting_id)
+          AND has_tablespace_privilege(r.oid, t.oid, 'CREATE WITH GRANT OPTION')
+        UNION ALL
+        SELECT 1 FROM pg_language l CROSS JOIN pg_roles r
+        WHERE r.oid IN (reporting_id, other_reporting_id)
+          AND has_language_privilege(r.oid, l.oid, 'USAGE WITH GRANT OPTION')
+        UNION ALL
+        SELECT 1 FROM pg_foreign_data_wrapper f CROSS JOIN pg_roles r
+        WHERE r.oid IN (reporting_id, other_reporting_id)
+          AND has_foreign_data_wrapper_privilege(r.oid, f.oid, 'USAGE WITH GRANT OPTION')
+        UNION ALL
+        SELECT 1 FROM pg_foreign_server s CROSS JOIN pg_roles r
+        WHERE r.oid IN (reporting_id, other_reporting_id)
+          AND has_server_privilege(r.oid, s.oid, 'USAGE WITH GRANT OPTION')
+        UNION ALL
+        -- Inspect large-object metadata only; never read large-object contents.
+        SELECT 1 FROM pg_largeobject_metadata l CROSS JOIN pg_roles r
+        WHERE r.oid IN (reporting_id, other_reporting_id)
+          AND (has_largeobject_privilege(r.oid, l.oid, 'SELECT WITH GRANT OPTION')
+               OR has_largeobject_privilege(r.oid, l.oid, 'UPDATE WITH GRANT OPTION'))
+        UNION ALL
+        SELECT 1 FROM pg_parameter_acl p CROSS JOIN pg_roles r
+        WHERE r.oid IN (reporting_id, other_reporting_id)
+          AND (has_parameter_privilege(r.oid, p.parname, 'SET WITH GRANT OPTION')
+               OR has_parameter_privilege(r.oid, p.parname, 'ALTER SYSTEM WITH GRANT OPTION'))
+    ) THEN
+        RAISE EXCEPTION 'Effective reporting permissions are incompatible.';
+    END IF;
+
     schema_missing := NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'silver');
     IF NOT schema_missing AND NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'silver' AND nspowner = owner_id) THEN
         RAISE EXCEPTION 'Existing Silver schema ownership is incompatible.';
@@ -65,12 +241,13 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = scratch_schema) THEN
         RAISE EXCEPTION 'Silver setup verification namespace is already in use.';
     END IF;
-    EXECUTE format('GRANT CREATE ON DATABASE %I TO %I', current_database(), owner_role);
-    EXECUTE format('SET LOCAL ROLE %I', owner_role);
+    -- The administrator creates owner-assigned schemas without granting the
+    -- owner transient database CREATE privileges during definition checks.
     EXECUTE format('CREATE SCHEMA %I AUTHORIZATION %I', scratch_schema, owner_role);
     IF schema_missing THEN
         EXECUTE format('CREATE SCHEMA silver AUTHORIZATION %I', owner_role);
     END IF;
+    EXECUTE format('SET LOCAL ROLE %I', owner_role);
 
     FOREACH target_schema IN ARRAY CASE WHEN schema_missing THEN ARRAY[scratch_schema, 'silver'] ELSE ARRAY[scratch_schema] END LOOP
         EXECUTE format($ddl$
@@ -258,6 +435,9 @@ BEGIN
               UNION ALL SELECT 'gold', t, gold_id, owner_id, p, false
                 FROM unnest(ARRAY['exercise_progression','workout_duration']) t CROSS JOIN unnest(ARRAY['INSERT','DELETE']) p
               UNION ALL SELECT 'gold', 'publication_state', gold_id, owner_id, p, false FROM unnest(ARRAY['INSERT','UPDATE']) p
+              UNION ALL SELECT 'gold', 'gold', reporting_id, owner_id, 'USAGE', false WHERE reporting_installed
+              UNION ALL SELECT 'gold', t, reporting_id, owner_id, 'SELECT', false
+                FROM unnest(ARRAY['daily_exercise_progression','workout_duration','publication_state']) t WHERE reporting_installed
             ), actual AS (
               SELECT n.nspname::text AS scope, n.nspname::text AS object_name,
                      a.grantee, a.grantor, a.privilege_type, a.is_grantable
@@ -265,7 +445,7 @@ BEGIN
                 WHERE n.nspname IN ('bronze','silver','gold')
               UNION ALL SELECT n.nspname::text, c.relname::text, a.grantee, a.grantor, a.privilege_type, a.is_grantable
                 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
-                     LATERAL aclexplode(coalesce(c.relacl, acldefault(CASE WHEN c.relkind = 'S' THEN 'S'::"char" ELSE 'r'::"char" END, c.relowner))) a
+                     LATERAL aclexplode(coalesce(c.relacl, acldefault(CASE WHEN c.relkind = 'S' THEN 's'::"char" ELSE 'r'::"char" END, c.relowner))) a
                 WHERE n.nspname IN ('bronze','silver','gold') AND c.relkind IN ('r','p','v','m','f','S')
             )
             SELECT 1 FROM expected e FULL JOIN actual a
@@ -317,7 +497,6 @@ BEGIN
 
     EXECUTE format('DROP SCHEMA %I CASCADE', scratch_schema);
     RESET ROLE;
-    EXECUTE format('REVOKE CREATE ON DATABASE %I FROM %I', current_database(), owner_role);
     IF has_database_privilege(owner_id, current_database(), 'CREATE') THEN
         RAISE EXCEPTION 'Temporary Silver setup privileges were not removed.';
     END IF;
