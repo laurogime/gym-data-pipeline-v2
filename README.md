@@ -8,7 +8,7 @@ The project focuses on reliable data ingestion, historical data preservation, va
 
 ## Project status
 
-**Current phase: M1 — Manual Pipeline Verification**
+**Current phase: M2 — Power BI Reporting**
 
 ### Implemented
 
@@ -17,6 +17,7 @@ The project focuses on reliable data ingestion, historical data preservation, va
 - Python workout extractor with record and relation pagination, bounded retries, and integrity checks.
 - PostgreSQL Bronze ingestion and Silver validation with measurement-version history.
 - Gold progression and workout-duration tables, a daily progression view, and a transactional publication controller.
+- Environment-specific, read-only PostgreSQL reporting roles for the approved Gold reporting objects.
 - Automated synthetic testing and reproducible documentation.
 - GitHub Issues, pull requests, and engineering review workflow.
 
@@ -26,15 +27,16 @@ The Lead Engineer further verified that the test Gold runtime was denied connect
 
 For Issue #24, the Lead Engineer reported an authorized manual Notion-to-Gold run, independent source and historical reconciliation, a synthetic acceptance campaign, an unchanged live rerun, and restoration into an isolated local database. A separate final targeted campaign reported **7 passed, 70 deselected in 7.78 seconds**; its inventory-scoped cleanup was independently verified by table counts. The [manual pipeline validation guide](docs/manual-pipeline-validation.md) records the evidence and its limits. Those historical executions are not independently bound to captured working-tree content hashes, and live enumeration does not establish an atomic Notion snapshot or access to deleted or inaccessible pages.
 
+For Issue #26, the Lead Engineer verified synthetic reporting access and restricted permissions, provisioned the development reporting role, and connected Power BI Desktop locally in Import mode to the three approved Gold objects. The [reporting access guide](docs/power-bi-reporting-access.md) records the separate test results, cleanup evidence, shared-instance and local unencrypted-connection limits, and remaining security checks. Connectivity and import do not verify dashboard calculations, visuals, or refresh.
+
 These results cover only the checks described above; implementation alone does not establish complete end-to-end pipeline or dashboard behavior.
 
 ### In development
 
-- **M1 — Manual Pipeline:** Review case-level evidence and remaining verification limits.
-- **M2 — Power BI Dashboard:** Exercise progression, workout duration, weekly reporting, and manual refresh.
+- **M2 — Power BI Dashboard:** Reporting access, exercise progression, workout duration, weekly reporting, and manual refresh.
 - **M3 — Daily Automation:** Scheduled execution, dashboard refresh, monitoring, and recovery.
 
-The [acceptance checklist](docs/definition-of-done.md) records 26 verified cases, two partially verified cases, and five Power BI cases not run. All 28 M1-specific case requirements have supporting evidence; the dashboard portions of N1/N4 and cases P1–P5 remain M2 scope. Owner approval and merge remain pending.
+The [acceptance checklist](docs/definition-of-done.md) records 26 verified cases, two partially verified cases, and five Power BI cases not run. M1 is complete and all 28 M1-specific case requirements have supporting evidence; the dashboard portions of N1/N4 and cases P1–P5 remain M2 scope.
 
 ## Public access and data privacy
 
@@ -63,6 +65,7 @@ A preliminary security review found no confirmed exposure of private data. This 
 - [Bronze ingestion](docs/bronze-ingestion.md)
 - [Silver validation and measurement history](docs/silver-transformation.md)
 - [Gold publication](docs/gold-publication.md)
+- [Power BI reporting access](docs/power-bi-reporting-access.md)
 - [Manual pipeline validation](docs/manual-pipeline-validation.md)
 - [Definition of Done and acceptance criteria](docs/definition-of-done.md)
 

@@ -824,6 +824,18 @@ def test_effective_privilege_matrix_and_direct_acls(campaign):
             for role, rights in roles.items():
                 for privilege in rights:
                     expected_acls.add((schema, name, role, owner, privilege, False))
+        # Reporting access is optional before Issue 26 setup. If its local
+        # CONNECT grant exists, require exactly the independently approved ACL.
+        reporting = "gym_v2_test_reporting"
+        reporting_configured = connection.execute("""
+            SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %s)
+                THEN has_database_privilege(%s, 'gym_v2_test', 'CONNECT')
+                ELSE false END
+        """, (reporting, reporting)).fetchone()[0]
+        if reporting_configured:
+            expected_acls.add(("gold", "gold", reporting, owner, "USAGE", False))
+            for name in ("daily_exercise_progression", "workout_duration", "publication_state"):
+                expected_acls.add(("gold", name, reporting, owner, "SELECT", False))
         assert actual_acls == expected_acls
         assert connection.execute("""
             SELECT count(*) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid

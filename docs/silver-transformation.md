@@ -103,7 +103,7 @@ ALTER TABLE silver.processed_runs ALTER COLUMN processed_at SET DEFAULT CURRENT_
 COMMIT;
 ```
 
-For catalog inspection, the owner can use `pg_catalog.pg_constraint` with `pg_get_constraintdef`, `pg_catalog.pg_indexes`, `information_schema.columns`, `pg_catalog.pg_namespace`, `pg_catalog.pg_class`, `aclexplode`, `pg_has_role`, `has_schema_privilege`, and `has_table_privilege`. Record normalized results locally without publishing identifiers or row values. Setup uses a transaction-local scratch schema to compare definitions; the scratch schema and temporary database CREATE grant must not remain after either success or a rolled-back failure. Check this explicitly without attempting to remove an unexpected object.
+For catalog inspection, the owner can use `pg_catalog.pg_constraint` with `pg_get_constraintdef`, `pg_catalog.pg_indexes`, `information_schema.columns`, `pg_catalog.pg_namespace`, `pg_catalog.pg_class`, `aclexplode`, `pg_has_role`, `has_schema_privilege`, and `has_table_privilege`. Record normalized results locally without publishing identifiers or row values. To compare definitions, the administrator creates a transaction-local reference schema assigned to the Silver owner, without temporarily granting that owner database CREATE. The reference schema must not remain after either success or a rolled-back failure. Check this explicitly without attempting to remove an unexpected object.
 
 Use the protected runtime connection described in the [Bronze guide](bronze-database.md#dependencies-and-runtime-connection). Following separate Lead Engineer approval for development data:
 
