@@ -1,0 +1,14 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "00000000000000000003",
+  "position": {"x": 20, "y": 135, "z": 3000, "height": 330, "width": 770, "tabOrder": 3000},
+  "visual": {
+    "visualType": "lineChart",
+    "query": {"queryState": {
+      "Category": {"projections": [{"field": {"Column": {"Expression": {"SourceRef": {"Entity": "Progression"}}, "Property": "reporting_date"}}, "queryRef": "Progression.reporting_date", "nativeQueryRef": "Reporting date", "active": true}]},
+      "Y": {"projections": [{"field": {"Measure": {"Expression": {"SourceRef": {"Entity": "Metrics"}}, "Property": "Weight kg"}}, "queryRef": "Metrics.Weight kg", "nativeQueryRef": "Weight (kg)"}]}
+    }},
+    "objects": {"labels": [{"properties": {"show": {"expr": {"Literal": {"Value": "true"}}}}}]},
+    "visualContainerObjects": {"title": [{"properties": {"show": {"expr": {"Literal": {"Value": "true"}}}, "text": {"expr": {"Literal": {"Value": "'Exercise progression (kg)'"}}}}}]}
+  }
+}

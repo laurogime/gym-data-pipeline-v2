@@ -1,0 +1,111 @@
+table Durations
+	lineageTag: d78d93dc-108d-41d4-9057-46bbccfe2ca5
+
+	column workout_session_id
+		dataType: string
+		lineageTag: 4b861b73-0475-4bd6-a156-9c25805d1d35
+		summarizeBy: none
+		sourceColumn: workout_session_id
+
+	column session_name
+		dataType: string
+		lineageTag: 448398a0-d058-4e66-ac4f-453bf8ed88bd
+		summarizeBy: none
+		sourceColumn: session_name
+
+	column reporting_date
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 579f3067-4f28-4d92-9da9-1dfab11e3d1b
+		summarizeBy: none
+		sourceColumn: reporting_date
+
+		variation Variation
+			isDefault
+			relationship: 386b668b-eff9-4e57-a39c-cd3ec9c0bdd5
+			defaultHierarchy: LocalDateTable_e585439c-afe0-4b3c-ad8b-b0dd8a70ab60.'Date Hierarchy'
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column week_start
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 074cd9e0-e56c-4e7f-8982-07f37dbf78be
+		summarizeBy: none
+		sourceColumn: week_start
+
+		variation Variation
+			isDefault
+			relationship: 67f3196e-5630-4a38-b56b-91617454ccbe
+			defaultHierarchy: LocalDateTable_5bd3734d-a26b-4853-a482-dce540f508b9.'Date Hierarchy'
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column duration_seconds
+		dataType: double
+		lineageTag: 20736f45-26b1-41f3-a35c-561ad5b91763
+		summarizeBy: sum
+		sourceColumn: duration_seconds
+
+		annotation SummarizationSetBy = Automatic
+
+	column duration_status
+		dataType: string
+		lineageTag: c426bcc0-ec6e-4591-b2d2-69687c18d38b
+		summarizeBy: none
+		sourceColumn: duration_status
+
+	column Session =
+
+			VAR currentId = Durations[workout_session_id]
+			VAR dateLabel =
+			    FORMAT(Durations[reporting_date], "mmm d")
+			VAR sessionLabel =
+			    COALESCE(Durations[session_name], "Workout")
+			VAR matchingSessions =
+			    FILTER(
+			        ALL(
+			            Durations[workout_session_id],
+			            Durations[reporting_date],
+			            Durations[session_name]
+			        ),
+			        FORMAT(Durations[reporting_date], "mmm d") = dateLabel
+			            && COALESCE(Durations[session_name], "Workout") = sessionLabel
+			    )
+			VAR sessionOrdinal =
+			    COUNTROWS(
+			        FILTER(
+			            matchingSessions,
+			            Durations[workout_session_id] <= currentId
+			        )
+			    )
+			RETURN
+			    dateLabel
+			        & IF(
+			            COUNTROWS(matchingSessions) > 1,
+			            " (#" & FORMAT(sessionOrdinal, "0") & ")",
+			            ""
+			        )
+			        & " · " & sessionLabel
+		dataType: string
+		lineageTag: 0f57ad68-2f48-4432-b70c-e6abaad37640
+		summarizeBy: none
+
+	partition Durations = m
+		mode: import
+		source =
+				let
+				    Input = if DataMode = "Synthetic" then
+				        Table.PromoteHeaders(Csv.Document(Text.ToBinary(SyntheticBaselineDurations), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv]), [PromoteAllScalars=true])
+				        else if DataMode = "SyntheticFiles" then
+				        Table.PromoteHeaders(Csv.Document(File.Contents(FixtureDirectory & "/workout_duration.csv"), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv]), [PromoteAllScalars=true])
+				        else if DataMode = "PostgreSQL" then
+				            PostgreSQL.Database(DatabaseServer, DatabaseName){[Schema="gold", Item="workout_duration"]}[Data]
+				        else error "DataMode must be Synthetic, SyntheticFiles, or PostgreSQL.",
+				    EmptyToNull = if DataMode <> "PostgreSQL" then Table.ReplaceValue(Input, "", null, Replacer.ReplaceValue, {"duration_seconds"}) else Input,
+				    Typed = Table.TransformColumnTypes(EmptyToNull, {{"workout_session_id", type text}, {"session_name", type text}, {"reporting_date", type date}, {"week_start", type date}, {"duration_seconds", type number}, {"duration_status", type text}}, "en-US"),
+				    Anchored = if DataMode <> "PostgreSQL" then Table.AddColumn(Typed, "display_date", each if [relative_day] = "" or [relative_day] = null then [reporting_date] else Date.AddDays(Date.StartOfWeek(Date.From(DateTimeZone.SwitchZone(DateTimeZone.FixedUtcNow(), 8)), Day.Monday), Number.FromText([relative_day])), type date) else null,
+				    Replaced = if DataMode <> "PostgreSQL" then Table.RenameColumns(Table.RemoveColumns(Anchored, {"reporting_date", "week_start", "relative_day"}), {{"display_date", "reporting_date"}}) else null,
+				    Result = if DataMode <> "PostgreSQL" then Table.AddColumn(Replaced, "week_start", each if [reporting_date] = null then null else Date.StartOfWeek([reporting_date], Day.Monday), type date) else Typed
+				in
+				    Result

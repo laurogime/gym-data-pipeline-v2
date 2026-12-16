@@ -1,0 +1,10 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "00000000000000000002",
+  "position": {"x": 510, "y": 20, "z": 2000, "height": 100, "width": 300, "tabOrder": 2000},
+  "visual": {
+    "visualType": "slicer",
+    "query": {"queryState": {"Values": {"projections": [{"field": {"Column": {"Expression": {"SourceRef": {"Entity": "Weeks"}}, "Property": "week_start"}}, "queryRef": "Weeks.week_start", "nativeQueryRef": "Reporting week (Monday)"}]}}},
+    "objects": {"data": [{"properties": {"mode": {"expr": {"Literal": {"Value": "'Dropdown'"}}}}}]}
+  }
+}

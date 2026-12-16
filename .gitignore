@@ -41,3 +41,6 @@ dist/
 
 # Local Power BI reports
 /reports/local/
+
+# Power BI project caches, local settings, and unapplied local edits
+**/.pbi/

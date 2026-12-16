@@ -1,0 +1,45 @@
+table Metrics
+	lineageTag: 6067194a-dabb-4c6c-8f42-f9742c879a40
+
+	measure 'Selected Week' = VAR localToday = INT(UTCNOW() + TIME(8, 0, 0)) VAR currentWeek = localToday - WEEKDAY(localToday, 2) + 1 VAR choice = SELECTEDVALUE(Weeks[Week]) RETURN IF(NOT ISFILTERED(Weeks[Week]) || choice = "Current week", currentWeek, IF(HASONEVALUE(Weeks[Week]), SELECTEDVALUE(Weeks[week_start])))
+		formatString: yyyy-mm-dd
+		lineageTag: 5ae55221-fdf6-4c64-bb33-efa23c3647ee
+
+	measure 'Weight kg' = VAR weekDate = [Selected Week] RETURN IF(ISFILTERED(Exercises[Exercise]) && HASONEVALUE(Exercises[exercise_id]) && NOT ISBLANK(weekDate), CALCULATE(SELECTEDVALUE(Progression[weight_kg]), TREATAS({weekDate}, Progression[week_start])))
+		formatString: 0.## "kg"
+		lineageTag: 44d98123-3bb3-4560-9b63-9d642f4148a1
+
+	measure Reps = VAR weekDate = [Selected Week] RETURN IF(ISFILTERED(Exercises[Exercise]) && HASONEVALUE(Exercises[exercise_id]) && NOT ISBLANK(weekDate), CALCULATE(SELECTEDVALUE(Progression[reps]), TREATAS({weekDate}, Progression[week_start])))
+		formatString: 0 "reps"
+		lineageTag: 5e960585-8968-46c5-aecc-f7dd4b93644e
+
+	measure 'Duration minutes' = VAR weekDate = [Selected Week] RETURN IF(NOT ISBLANK(weekDate), DIVIDE(CALCULATE(SELECTEDVALUE(Durations[duration_seconds]), Durations[duration_status] = "VALID", TREATAS({weekDate}, Durations[week_start])), 60))
+		formatString: 0.##
+		lineageTag: 0f04d193-f509-4368-a64e-77659130ceb4
+
+	measure 'Empty message' = VAR weekDate = [Selected Week] VAR rowsForWeek = CALCULATE(COUNTROWS(Progression), TREATAS({weekDate}, Progression[week_start])) RETURN SWITCH(TRUE(), ISBLANK(weekDate), "Select one reporting week.", NOT ISFILTERED(Exercises[Exercise]) || NOT HASONEVALUE(Exercises[exercise_id]), "Select one exercise.", rowsForWeek = 0, "No qualifying sessions for this exercise this week.", "")
+		lineageTag: cd939cfe-b24e-41ae-b10c-7465435d7523
+
+	measure 'Publication UTC' =
+
+			VAR publicationText =
+			    SELECTEDVALUE(Publication[published_at])
+			RETURN
+			    IF(
+			        ISBLANK(publicationText),
+			        "No successful Gold publication",
+			        LEFT(publicationText, 19) & " UTC"
+			    )
+		lineageTag: f7ec9678-1cbf-4b52-aec3-faf7219380db
+
+	measure 'Week Range' = VAR weekDate = [Selected Week] RETURN IF(NOT ISBLANK(weekDate), FORMAT(weekDate, "mmm d, yyyy") & " – " & FORMAT(weekDate + 6, "mmm d, yyyy"))
+		lineageTag: 69fdf110-35b1-4664-a9f8-bbcc3d15dee5
+
+	column Dummy
+		isHidden
+		lineageTag: 8b5b61eb-c180-458c-87dc-22703a204197
+		sourceColumn: [Dummy]
+
+	partition Metrics = calculated
+		mode: import
+		source = ROW("Dummy", BLANK())

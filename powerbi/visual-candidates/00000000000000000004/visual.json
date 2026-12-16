@@ -1,0 +1,14 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "00000000000000000004",
+  "position": {"x": 810, "y": 135, "z": 4000, "height": 330, "width": 450, "tabOrder": 4000},
+  "visual": {
+    "visualType": "tableEx",
+    "query": {"queryState": {"Values": {"projections": [
+      {"field": {"Column": {"Expression": {"SourceRef": {"Entity": "Durations"}}, "Property": "reporting_date"}}, "queryRef": "Durations.reporting_date", "nativeQueryRef": "Reporting date"},
+      {"field": {"Column": {"Expression": {"SourceRef": {"Entity": "Durations"}}, "Property": "Session"}}, "queryRef": "Durations.Session", "nativeQueryRef": "Session"},
+      {"field": {"Measure": {"Expression": {"SourceRef": {"Entity": "Metrics"}}, "Property": "Duration minutes"}}, "queryRef": "Metrics.Duration minutes", "nativeQueryRef": "Duration (minutes)"}
+    ]}}},
+    "visualContainerObjects": {"title": [{"properties": {"show": {"expr": {"Literal": {"Value": "true"}}}, "text": {"expr": {"Literal": {"Value": "'Valid workout sessions (minutes)'"}}}}}]}
+  }
+}

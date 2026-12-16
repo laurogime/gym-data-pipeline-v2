@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "GymDashboard"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "43f3fd3a-cbeb-4c02-bc06-421d93f74dc4"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "SemanticModel",
+    "displayName": "GymDashboard"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "9c0109a5-e49b-4241-a5e3-584fd70273d6"
+  }
+}

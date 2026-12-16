@@ -1,0 +1,81 @@
+table Exercises
+	lineageTag: ca7ea754-8d1d-4d4d-a59a-57f56617274b
+
+	column Exercise
+		dataType: string
+		lineageTag: 355f13a1-a794-4404-a42e-9b7dc7c9056a
+		summarizeBy: none
+		sourceColumn: [Exercise]
+
+	column exercise_id
+		lineageTag: f0d8362d-e6f7-4907-9347-2ec8ac840dd6
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: Progression[exercise_id]
+
+		annotation SummarizationSetBy = Automatic
+
+	column DisplayName
+		lineageTag: e4aef33d-2838-4f57-a8f0-60edd187cbe5
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [DisplayName]
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Exercises = calculated
+		mode: import
+		source =
+
+				VAR Items =
+				    SUMMARIZE(
+				        Progression,
+				        Progression[exercise_id],
+				        "DisplayName", MAX(Progression[exercise_name])
+				    )
+				RETURN
+				    GENERATE(
+				        Items,
+				        VAR currentId = Progression[exercise_id]
+				        VAR currentName = COALESCE([DisplayName], "Unnamed exercise")
+				        // Only namesakes need a disambiguator; unrelated names cannot renumber them.
+				        VAR nameItems =
+				            FILTER(Items, COALESCE([DisplayName], "Unnamed exercise") = currentName)
+				        VAR idSuffix = RIGHT(currentId, 8)
+				        VAR suffixItems = FILTER(nameItems, RIGHT(Progression[exercise_id], 8) = idSuffix)
+				        VAR collisionOrdinal =
+				            COUNTROWS(FILTER(suffixItems, Progression[exercise_id] <= currentId))
+				        VAR baseLabel =
+				            currentName
+				                & IF(
+				                    COUNTROWS(nameItems) > 1,
+				                    " · " & idSuffix
+				                        & IF(COUNTROWS(suffixItems) > 1, " - " & FORMAT(collisionOrdinal, "0"), ""),
+				                    ""
+				                )
+				        // A literal exercise name may already equal a generated namesake label.
+				        VAR conflictsWithName =
+				            COUNTROWS(FILTER(Items, COALESCE([DisplayName], "Unnamed exercise") = baseLabel)) > 0
+				        VAR availableSuffix =
+				            MINX(
+				                FILTER(
+				                    GENERATESERIES(1, COUNTROWS(Items) + 1),
+				                    VAR candidate = baseLabel & " (" & FORMAT([Value], "0") & ")"
+				                    RETURN
+				                        COUNTROWS(
+				                            FILTER(Items, COALESCE([DisplayName], "Unnamed exercise") = candidate)
+				                        ) = 0
+				                ),
+				                [Value]
+				            )
+				        RETURN
+				            ROW(
+				                "Exercise",
+				                baseLabel
+				                    & IF(
+				                        COUNTROWS(nameItems) > 1 && conflictsWithName,
+				                        " (" & FORMAT(availableSuffix, "0") & ")",
+				                        ""
+				                    )
+				            )
+				    )

@@ -1,0 +1,32 @@
+table Weeks
+	lineageTag: 38201102-28a8-438c-a576-a2a8063197aa
+
+	column week_start
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: fec1fa73-679f-4d35-9bd2-7b7147be774d
+		summarizeBy: none
+		sourceColumn: [week_start]
+
+		variation Variation
+			isDefault
+			relationship: 8fde63dc-e1aa-4174-b6da-7245377b6269
+			defaultHierarchy: LocalDateTable_4ab33a92-1179-4282-9a4e-44928aecaa53.'Date Hierarchy'
+
+	column Week
+		dataType: string
+		lineageTag: df7836fb-b757-4a1b-9b81-fdf644fbab6e
+		summarizeBy: none
+		sourceColumn: [Week]
+		sortByColumn: sort_key
+
+	column sort_key
+		dataType: int64
+		isHidden
+		lineageTag: 6ced0674-debd-48fd-85cf-095e1ab6bb6c
+		summarizeBy: none
+		sourceColumn: [sort_key]
+
+	partition Weeks = calculated
+		mode: import
+		source = VAR localToday = INT(UTCNOW() + TIME(8, 0, 0)) VAR currentWeek = localToday - WEEKDAY(localToday, 2) + 1 VAR Dates = FILTER(DISTINCT(UNION(SELECTCOLUMNS(Progression, "week_start", Progression[week_start]), SELECTCOLUMNS(Durations, "week_start", Durations[week_start]), SELECTCOLUMNS(GENERATESERIES(-104, 52), "week_start", currentWeek + 7 * [Value]))), NOT ISBLANK([week_start])) RETURN UNION(ROW("week_start", BLANK(), "Week", "Current week", "sort_key", 0), SELECTCOLUMNS(Dates, "week_start", [week_start], "Week", FORMAT([week_start], "mmm d, yyyy") & " – " & FORMAT([week_start] + 6, "mmm d, yyyy"), "sort_key", VAR weekDate = INT([week_start]) RETURN IF(weekDate = currentWeek, 1, IF(weekDate < currentWeek, 1 + currentWeek - weekDate, 10000000 + weekDate - currentWeek))))

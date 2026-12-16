@@ -1,0 +1,54 @@
+table Publication
+	lineageTag: ebce0a41-c416-4fa3-9b20-4fde6ddb0bb6
+
+	column published_at
+		dataType: string
+		lineageTag: 26e5145b-c2b7-46fa-98c8-74d031726ece
+		summarizeBy: none
+		sourceColumn: published_at
+
+	partition Publication = m
+		mode: import
+		source =
+				let
+				    // Never let timezone-free fixture text inherit the machine's local offset.
+				    ParseZonedTimestamp = (value as any) as datetimezone =>
+				        let
+				            TextValue = if value is text then Text.Trim(value) else error "Publication timestamp requires an explicit time zone.",
+				            Offset = Text.End(TextValue, 6),
+				            HasOffset = Text.Length(Offset) = 6
+				                and List.Contains({"+", "-"}, Text.Start(Offset, 1))
+				                and Text.Middle(Offset, 3, 1) = ":"
+				                and Text.Length(Text.Select(Text.Middle(Offset, 1, 2) & Text.End(Offset, 2), {"0".."9"})) = 4,
+				            HasUtcMarker = Text.End(Text.Upper(TextValue), 1) = "Z",
+				            Checked = if HasOffset or HasUtcMarker then TextValue else error "Publication timestamp requires an explicit time zone."
+				        in
+				            DateTimeZone.FromText(Checked),
+				    Input = if DataMode = "Synthetic" then
+				        Table.PromoteHeaders(Csv.Document(Text.ToBinary(SyntheticBaselinePublication), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv]), [PromoteAllScalars=true])
+				        else if DataMode = "SyntheticFiles" then
+				        Table.PromoteHeaders(Csv.Document(File.Contents(FixtureDirectory & "/publication_state.csv"), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv]), [PromoteAllScalars=true])
+				        else if DataMode = "PostgreSQL" then
+				            Table.TransformColumns(
+				                PostgreSQL.Database(
+				                    DatabaseServer,
+				                    DatabaseName,
+				                    [Query = "
+				                        SELECT
+				                            CASE
+				                                WHEN pg_typeof(published_at) = 'timestamptz'::regtype
+				                                THEN to_char(
+				                                    published_at AT TIME ZONE 'UTC',
+				                                    'YYYY-MM-DD""T""HH24:MI:SS.US'
+				                                ) || '+00:00'
+				                            END AS published_at
+				                        FROM gold.publication_state
+				                    "]
+				                ),
+				                {{"published_at", DateTimeZone.FromText, type datetimezone}}
+				            )
+				        else error "DataMode must be Synthetic, SyntheticFiles, or PostgreSQL.",
+				    Converted = if DataMode <> "PostgreSQL" then Table.TransformColumns(Input, {{"published_at", ParseZonedTimestamp, type datetimezone}}) else Input,
+				    Result = Table.TransformColumns(Converted, {{"published_at", each if _ is datetimezone then DateTimeZone.ToText(DateTimeZone.SwitchZone(_, 0), [Format="yyyy-MM-dd HH:mm:ss.ffffff", Culture="en-US"]) & " UTC" else error "Publication timestamp has no time zone; verify connector mapping.", type text}})
+				in
+				    Result
