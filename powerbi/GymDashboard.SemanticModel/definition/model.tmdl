@@ -1,0 +1,25 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+
+annotation PBI_QueryOrder = ["Progression","Durations","Publication","DataMode","FixtureDirectory","DatabaseServer","DatabaseName","SyntheticBaselineProgression","SyntheticBaselineDurations","SyntheticBaselinePublication"]
+
+annotation __PBI_TimeIntelligenceEnabled = 1
+
+annotation PBI_ProTooling = ["DevMode"]
+
+ref table Progression
+ref table Durations
+ref table Publication
+ref table Exercises
+ref table Weeks
+ref table Metrics
+ref table DateTableTemplate_7ddeb927-f3f6-4295-bdb5-cd0374cbf203
+ref table LocalDateTable_ece2a556-0400-4ef4-a479-2c552db3bc8d
+ref table LocalDateTable_ba65431a-c9e1-481b-9d39-7f4a73b32f50
+ref table LocalDateTable_e585439c-afe0-4b3c-ad8b-b0dd8a70ab60
+ref table LocalDateTable_5bd3734d-a26b-4853-a482-dce540f508b9
+ref table LocalDateTable_4ab33a92-1179-4282-9a4e-44928aecaa53

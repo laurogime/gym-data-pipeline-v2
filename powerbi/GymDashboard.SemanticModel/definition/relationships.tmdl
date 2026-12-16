@@ -1,0 +1,28 @@
+relationship 141e7e03-8b43-4ee8-8607-b32047253cf4
+	joinOnDateBehavior: datePartOnly
+	fromColumn: Progression.reporting_date
+	toColumn: LocalDateTable_ece2a556-0400-4ef4-a479-2c552db3bc8d.Date
+
+relationship 75f9a77e-52b8-43d3-8eab-ea839d7087d9
+	joinOnDateBehavior: datePartOnly
+	fromColumn: Progression.week_start
+	toColumn: LocalDateTable_ba65431a-c9e1-481b-9d39-7f4a73b32f50.Date
+
+relationship 386b668b-eff9-4e57-a39c-cd3ec9c0bdd5
+	joinOnDateBehavior: datePartOnly
+	fromColumn: Durations.reporting_date
+	toColumn: LocalDateTable_e585439c-afe0-4b3c-ad8b-b0dd8a70ab60.Date
+
+relationship 67f3196e-5630-4a38-b56b-91617454ccbe
+	joinOnDateBehavior: datePartOnly
+	fromColumn: Durations.week_start
+	toColumn: LocalDateTable_5bd3734d-a26b-4853-a482-dce540f508b9.Date
+
+relationship 8fde63dc-e1aa-4174-b6da-7245377b6269
+	joinOnDateBehavior: datePartOnly
+	fromColumn: Weeks.week_start
+	toColumn: LocalDateTable_4ab33a92-1179-4282-9a4e-44928aecaa53.Date
+
+relationship ExerciseIdentity
+	fromColumn: Progression.exercise_id
+	toColumn: Exercises.exercise_id

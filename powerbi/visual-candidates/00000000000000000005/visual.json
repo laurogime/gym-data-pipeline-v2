@@ -1,0 +1,9 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "00000000000000000005",
+  "position": {"x": 20, "y": 485, "z": 5000, "height": 105, "width": 480, "tabOrder": 5000},
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {"queryState": {"Data": {"projections": [{"field": {"Measure": {"Expression": {"SourceRef": {"Entity": "Metrics"}}, "Property": "Empty message"}}, "queryRef": "Metrics.Empty message", "nativeQueryRef": "Selection status"}]}}}
+  }
+}

@@ -1,0 +1,88 @@
+table Progression
+	lineageTag: d8b8c04e-6f09-454f-b111-6cf1bc03b7a7
+
+	column workout_session_id
+		dataType: string
+		lineageTag: c0ab282b-5010-46fe-ae31-64480738aa57
+		summarizeBy: none
+		sourceColumn: workout_session_id
+
+	column exercise_id
+		dataType: string
+		lineageTag: 29af3252-a0c0-4439-995c-8bccba3ab33d
+		summarizeBy: none
+		sourceColumn: exercise_id
+
+	column session_name
+		dataType: string
+		lineageTag: 7b1cc71e-10dd-42d1-971c-22e6889c9728
+		summarizeBy: none
+		sourceColumn: session_name
+
+	column exercise_name
+		dataType: string
+		lineageTag: 3642f9b6-32fd-45e2-91cb-cf5dc7fc157c
+		summarizeBy: none
+		sourceColumn: exercise_name
+
+	column reporting_date
+		dataType: dateTime
+		formatString: mmm d
+		lineageTag: d97e7d6d-89e9-488a-b9f4-27d0e9e7309e
+		summarizeBy: none
+		sourceColumn: reporting_date
+
+		variation Variation
+			isDefault
+			relationship: 141e7e03-8b43-4ee8-8607-b32047253cf4
+			defaultHierarchy: LocalDateTable_ece2a556-0400-4ef4-a479-2c552db3bc8d.'Date Hierarchy'
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column week_start
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 6421ca6b-16e2-402e-adda-3b90fea08980
+		summarizeBy: none
+		sourceColumn: week_start
+
+		variation Variation
+			isDefault
+			relationship: 75f9a77e-52b8-43d3-8eab-ea839d7087d9
+			defaultHierarchy: LocalDateTable_ba65431a-c9e1-481b-9d39-7f4a73b32f50.'Date Hierarchy'
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column weight_kg
+		dataType: double
+		lineageTag: fd59d105-0864-4af5-a711-d004cd20932c
+		summarizeBy: sum
+		sourceColumn: weight_kg
+
+		annotation SummarizationSetBy = Automatic
+
+	column reps
+		dataType: int64
+		lineageTag: 44262bc5-f4d9-4c70-9229-954be556c633
+		summarizeBy: sum
+		sourceColumn: reps
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Progression = m
+		mode: import
+		source =
+				let
+				    Input = if DataMode = "Synthetic" then
+				        Table.PromoteHeaders(Csv.Document(Text.ToBinary(SyntheticBaselineProgression), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv]), [PromoteAllScalars=true])
+				        else if DataMode = "SyntheticFiles" then
+				        Table.PromoteHeaders(Csv.Document(File.Contents(FixtureDirectory & "/daily_exercise_progression.csv"), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv]), [PromoteAllScalars=true])
+				        else if DataMode = "PostgreSQL" then
+				            PostgreSQL.Database(DatabaseServer, DatabaseName){[Schema="gold", Item="daily_exercise_progression"]}[Data]
+				        else error "DataMode must be Synthetic, SyntheticFiles, or PostgreSQL.",
+				    Typed = Table.TransformColumnTypes(Input, {{"workout_session_id", type text}, {"exercise_id", type text}, {"session_name", type text}, {"exercise_name", type text}, {"reporting_date", type date}, {"week_start", type date}, {"weight_kg", type number}, {"reps", Int64.Type}}, "en-US"),
+				    Anchored = if DataMode <> "PostgreSQL" then Table.AddColumn(Typed, "display_date", each if [relative_day] = "" or [relative_day] = null then [reporting_date] else Date.AddDays(Date.StartOfWeek(Date.From(DateTimeZone.SwitchZone(DateTimeZone.FixedUtcNow(), 8)), Day.Monday), Number.FromText([relative_day])), type date) else null,
+				    Replaced = if DataMode <> "PostgreSQL" then Table.RenameColumns(Table.RemoveColumns(Anchored, {"reporting_date", "week_start", "relative_day"}), {{"display_date", "reporting_date"}}) else null,
+				    Result = if DataMode <> "PostgreSQL" then Table.AddColumn(Replaced, "week_start", each if [reporting_date] = null then null else Date.StartOfWeek([reporting_date], Day.Monday), type date) else Typed
+				in
+				    Result

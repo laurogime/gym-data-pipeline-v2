@@ -33,10 +33,10 @@ These results cover only the checks described above; implementation alone does n
 
 ### In development
 
-- **M2 — Power BI Dashboard:** Reporting access, exercise progression, workout duration, weekly reporting, and manual refresh.
+- **M2 — Power BI Dashboard:** The public editable project uses synthetic data by default; the owner keeps the live-data dashboard in a separate private copy. On December 15–16, 2026, the Lead Engineer completed the synthetic dashboard campaign and refreshed a fresh private copy of the corrected project against PostgreSQL. The initial import loaded 788 progression rows and 111 duration rows but failed on the publication timestamp; PostgreSQL-side UTC conversion resolved the error. The corrected private copy reproduced the earlier chart results. See the [dashboard guide](docs/power-bi-dashboard.md) for the scope and remaining limitations.
 - **M3 — Daily Automation:** Scheduled execution, dashboard refresh, monitoring, and recovery.
 
-The [acceptance checklist](docs/definition-of-done.md) records 26 verified cases, two partially verified cases, and five Power BI cases not run. M1 is complete and all 28 M1-specific case requirements have supporting evidence; the dashboard portions of N1/N4 and cases P1–P5 remain M2 scope.
+The [acceptance checklist](docs/definition-of-done.md) records 32 verified cases and one partially verified case. M1 is complete; the remaining P4 limitation concerns the exact original dashboard condition. The focused artifact suite reported **57 passed** and the offline regression suite **926 passed, 259 skipped**. These automated checks are separate from the owner's Desktop observations.
 
 ## Public access and data privacy
 
@@ -66,6 +66,7 @@ A preliminary security review found no confirmed exposure of private data. This 
 - [Silver validation and measurement history](docs/silver-transformation.md)
 - [Gold publication](docs/gold-publication.md)
 - [Power BI reporting access](docs/power-bi-reporting-access.md)
+- [Power BI dashboard](docs/power-bi-dashboard.md)
 - [Manual pipeline validation](docs/manual-pipeline-validation.md)
 - [Definition of Done and acceptance criteria](docs/definition-of-done.md)
 

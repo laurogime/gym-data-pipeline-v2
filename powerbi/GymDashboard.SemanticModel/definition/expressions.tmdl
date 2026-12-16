@@ -1,0 +1,28 @@
+expression DataMode = "Synthetic" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 070d7010-cd72-46ce-8e16-ddc624646c63
+
+	annotation PBI_ResultType = Text
+
+expression FixtureDirectory = "SET_FIXTURE_DIRECTORY" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 0c9a75c8-1cc8-438c-8f51-429cf18c7a45
+
+	annotation PBI_ResultType = Text
+
+expression DatabaseServer = "localhost:5432" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: da558b11-37d6-44b0-a346-e4ab07422568
+
+	annotation PBI_ResultType = Text
+
+expression DatabaseName = "gym_v2_test" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 8553ac39-1d16-4494-bf12-ed68736e2f95
+
+	annotation PBI_ResultType = Text
+
+expression SyntheticBaselineProgression = "workout_session_id,exercise_id,session_name,exercise_name,reporting_date,week_start,weight_kg,reps,relative_day#(lf)10000000-0000-4000-8000-000000000001,00000000-0000-4000-8000-000000000001,Fictional session 1,Bench press,2026-01-05,2026-01-05,100,5,0#(lf)10000000-0000-4000-8000-000000000002,00000000-0000-4000-8000-000000000001,Fictional session 2,Bench press,2026-01-05,2026-01-05,60,10,4#(lf)10000000-0000-4000-8000-000000000003,00000000-0000-4000-8000-000000000001,Fictional session 3,Bench press,2026-01-05,2026-01-05,62.5,5,5#(lf)10000000-0000-4000-8000-000000000004,00000000-0000-4000-8000-000000000002,Fictional session 4,Bench press,2026-01-05,2026-01-05,25,12,2#(lf)10000000-0000-4000-8000-000000000005,00000000-0000-4000-8000-000000000003,Fictional session 5,Historical only,2025-12-01,2025-12-01,30,8,#(lf)10000000-0000-4000-8000-000000000006,00000000-0000-4000-8000-000000000001,Fictional session 6,Bench press,2026-01-04,2025-12-29,55,7,#(lf)10000000-0000-4000-8000-000000000007,00000000-0000-4000-8000-000000000001,Fictional session 7,Bench press,2026-01-05,2026-01-05,57,6,"
+	lineageTag: be186667-9522-44d7-8b08-f390431dc0a6
+
+expression SyntheticBaselineDurations = "workout_session_id,session_name,reporting_date,week_start,duration_seconds,duration_status,relative_day#(lf)10000000-0000-4000-8000-000000000001,Fictional session 1,2026-01-05,2026-01-05,1800,VALID,0#(lf)10000000-0000-4000-8000-000000000002,Fictional session 2,2026-01-05,2026-01-05,2400,VALID,0#(lf)10000000-0000-4000-8000-000000000008,Fictional session 8,2026-01-05,2026-01-05,,INVALID,0#(lf)10000000-0000-4000-8000-000000000009,Fictional session 9,2026-01-05,2026-01-05,,INSUFFICIENT_DATA,1"
+	lineageTag: c682c28a-1a72-4f1c-a52f-5f470c310de9
+
+expression SyntheticBaselinePublication = "published_at#(lf)2026-01-07T01:00:00+00:00"
+	lineageTag: aa062e40-8899-4efc-8299-9fb76ae6586c

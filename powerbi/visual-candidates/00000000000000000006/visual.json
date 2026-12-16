@@ -1,0 +1,9 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "00000000000000000006",
+  "position": {"x": 510, "y": 485, "z": 6000, "height": 105, "width": 350, "tabOrder": 6000},
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {"queryState": {"Data": {"projections": [{"field": {"Measure": {"Expression": {"SourceRef": {"Entity": "Metrics"}}, "Property": "Selected Week"}}, "queryRef": "Metrics.Selected Week", "nativeQueryRef": "Selected week (Monday, Philippine time)"}]}}}
+  }
+}
