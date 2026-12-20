@@ -2,11 +2,11 @@
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.9.0/schema.json",
   "name": "00000000000000000006",
   "position": {
-    "x": 782.5,
+    "x": 920,
     "y": 92.5,
     "z": 6000,
-    "height": 82.5,
-    "width": 473.75,
+    "height": 81.25,
+    "width": 336,
     "tabOrder": 6000
   },
   "visual": {
@@ -40,7 +40,7 @@
             "fontSize": {
               "expr": {
                 "Literal": {
-                  "Value": "16D"
+                  "Value": "11D"
                 }
               }
             },
@@ -362,7 +362,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'REPORTING WEEK  |  Philippine time'"
+                  "Value": "'DURATION WEEK  |  Philippine time'"
                 }
               }
             },

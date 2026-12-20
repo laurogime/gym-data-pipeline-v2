@@ -1,0 +1,5 @@
+﻿workout_session_id,session_name,reporting_date,week_start,duration_seconds,duration_status,relative_day
+10000000-0000-4000-8000-000000000011,Fictional session A,2026-01-05,2026-01-05,2400,VALID,0
+10000000-0000-4000-8000-000000000012,Fictional session B,2026-01-05,2026-01-05,1800,VALID,0
+10000000-0000-4000-8000-000000000013,Fictional session C,2026-01-05,2026-01-05,3000,VALID,1
+10000000-0000-4000-8000-000000000014,Fictional invalid,2026-01-05,2026-01-05,,INVALID,2

@@ -16,6 +16,7 @@ ref table Durations
 ref table Publication
 ref table Exercises
 ref table Weeks
+ref table Periods
 ref table Metrics
 ref table DateTableTemplate_7ddeb927-f3f6-4295-bdb5-cd0374cbf203
 ref table LocalDateTable_ece2a556-0400-4ef4-a479-2c552db3bc8d
