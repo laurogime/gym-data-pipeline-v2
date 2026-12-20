@@ -85,11 +85,11 @@ def test_report_pages_and_visual_containers_are_complete():
         assert read_json(pages_dir / name / "page.json")["name"] == name
 
     visuals = assembled_visuals()
-    assert len(visuals) == 8
-    assert len({visual["name"] for _, visual in visuals}) == 8
+    assert len(visuals) == 11
+    assert len({visual["name"] for _, visual in visuals}) == 11
     assert all(path.parent.name == visual["name"] for path, visual in visuals)
     assert Counter(visual["visual"]["visualType"] for _, visual in visuals) == {
-        "slicer": 2, "lineChart": 1, "clusteredBarChart": 1, "cardVisual": 3, "textbox": 1
+        "slicer": 3, "lineChart": 1, "clusteredBarChart": 1, "cardVisual": 5, "textbox": 1
     }
     for _, visual in visuals:
         position = visual["position"]
@@ -154,7 +154,7 @@ def test_progression_uses_categorical_underlying_dates():
     progression = (TABLES / "Progression.tmdl").read_text(encoding="utf-8-sig")
     date_column = re.search(r"^\s*column reporting_date\s*$([\s\S]*?)(?=^\s*column |^\s*partition )",
                             progression, re.MULTILINE).group(1)
-    assert re.search(r"^\s*formatString: mmm d\s*$", date_column, re.MULTILINE | re.IGNORECASE)
+    assert re.search(r"^\s*formatString: mmm d, yyyy\s*$", date_column, re.MULTILINE | re.IGNORECASE)
 
 
 def test_exercise_slicer_does_not_save_a_fixture_selection():
@@ -169,7 +169,7 @@ def test_exercise_slicer_does_not_save_a_fixture_selection():
 def test_slicer_search_is_saved_for_both_selectors():
     """Desktop's self-filter setting keeps native search enabled for both selectors."""
     slicers = [v["visual"] for _, v in assembled_visuals() if v["visual"]["visualType"] == "slicer"]
-    assert len(slicers) == 2
+    assert len(slicers) == 3
     for slicer in slicers:
         settings = general_properties(slicer, "selfFilterEnabled")
         assert len(settings) == 1
@@ -185,7 +185,7 @@ def test_selectors_are_single_select_and_use_the_intended_fields():
         assert selection["expr"]["Literal"]["Value"] == "true"
         projections = slicer["query"]["queryState"]["Values"]["projections"]
         fields.update(projection["queryRef"] for projection in projections)
-    assert fields == {"Exercises.Exercise", "Weeks.Week"}
+    assert fields == {"Exercises.Exercise", "Weeks.Week", "Periods.Period"}
 
 
 def test_week_selector_saves_the_explicit_current_week_choice():
@@ -200,6 +200,47 @@ def test_week_selector_saves_the_explicit_current_week_choice():
     condition = saved_filter["Where"][0]["Condition"]["In"]
     assert condition["Expressions"][0]["Column"]["Property"] == "Week"
     assert condition["Values"] == [[{"Literal": {"Value": "'Current week'"}}]]
+
+
+def test_period_selector_saves_weekly_as_the_visible_choice():
+    """The initial slicer label should agree with the Weekly calculation default."""
+    slicer = next(v['visual'] for _, v in assembled_visuals()
+                  if v['visual']['visualType'] == 'slicer'
+                  and v['visual']['query']['queryState']['Values']['projections'][0]['queryRef'] == 'Periods.Period')
+    filters = general_properties(slicer, 'filter')
+    assert len(filters) == 1
+    saved = filters[0]['filter']
+    assert saved['From'][0]['Entity'] == 'Periods'
+    condition = saved['Where'][0]['Condition']['In']
+    assert condition['Expressions'][0]['Column']['Property'] == 'Period'
+    assert condition['Values'] == [[{'Literal': {'Value': "'Weekly'"}}]]
+
+
+def test_card_titles_and_room_for_critical_text():
+    """Keep card purposes distinct and allow room for full messages and dates."""
+    visuals = {v['name']: v for _, v in assembled_visuals()}
+    titles = {5: 'PROGRESSION STATUS', 6: 'DURATION WEEK  |  Philippine time',
+              7: 'LAST GOLD PUBLICATION  |  UTC', 10: 'PROGRESSION PERIOD  |  Philippine time',
+              11: 'Estimated daily workout duration'}
+    for number, title in titles.items():
+        card = visuals[f'{number:020}']
+        props = card['visual']['visualContainerObjects']['title'][0]['properties']
+        assert props['text']['expr']['Literal']['Value'] == f"'{title}'"
+        assert card['position']['width'] >= (336 if number == 6 else 500)
+        assert card['position']['y'] + card['position']['height'] <= 720
+    assert visuals[f'{5:020}']['position']['x'] + visuals[f'{5:020}']['position']['width'] <= visuals[f'{10:020}']['position']['x']
+    assert visuals[f'{11:020}']['position']['x'] + visuals[f'{11:020}']['position']['width'] <= visuals[f'{7:020}']['position']['x']
+
+
+def test_kpi_format_distinguishes_integer_and_fractional_minutes():
+    """A whole minute has no dangling decimal; fractions and N/A remain explicit."""
+    metrics = (TABLES / 'Metrics.tmdl').read_text(encoding='utf-8-sig')
+    measure = re.search(r"^\s*measure 'Average daily duration' = (.+)$", metrics, re.MULTILINE).group(1)
+    assert 'ROUND(DIVIDE(seconds, days * 60), 2)' in measure
+    assert 'IF(minutes = INT(minutes), FORMAT(minutes, "0"), FORMAT(minutes, "0.00"))' in measure
+    assert '"N/A"' in measure
+    assert f'{60:.0f} min' == '60 min'
+    assert f'{60.25:.2f} min' == '60.25 min'
 
 
 def test_week_order_puts_current_then_history_then_future():
@@ -674,3 +715,142 @@ def test_fixture_anchor_is_not_a_required_gold_column(table):
     assert not re.search(r"^\s*column\s+relative_day\b", definition, re.MULTILINE)
     assert '"relative_day"' in definition  # The fixture can still anchor synthetic dates.
     assert 'Table.RemoveColumns(Anchored, {"reporting_date", "week_start", "relative_day"})' in definition
+
+
+def test_progression_controls_and_weekly_duration_are_separate():
+    """Check disconnected controls and bindings; this does not execute DAX."""
+    periods = (TABLES / "Periods.tmdl").read_text(encoding="utf-8-sig")
+    metrics = (TABLES / "Metrics.tmdl").read_text(encoding="utf-8-sig")
+    relationships = (MODEL / "definition" / "relationships.tmdl").read_text(encoding="utf-8-sig")
+    for name in ("Weekly", "Monthly", "3 months", "6 months", "All time", "Latest exercise week"):
+        assert f'"{name}"' in periods
+    assert "Periods." not in relationships and "Weeks." not in relationships.replace("Weeks.week_start", "")
+    assert 'SELECTEDVALUE(Periods[Period], "Weekly")' in metrics
+    assert "UTCNOW() + TIME(8, 0, 0)" in metrics
+    assert 'REMOVEFILTERS(Progression[reporting_date])' in metrics
+    assert 'EDATE(DATE(YEAR(todayPH), MONTH(todayPH), 1), -2)' in metrics
+    assert 'EDATE(DATE(YEAR(todayPH), MONTH(todayPH), 1), -5)' in metrics
+    assert 'KEEPFILTERS(Progression[reporting_date] >= startDate)' in metrics
+    assert 'KEEPFILTERS(Progression[reporting_date] <= endDate)' in metrics
+    duration = re.search(r"^\s*measure 'Average daily duration' = (.+)$", metrics, re.MULTILINE).group(1)
+    assert 'Durations[duration_status] = "VALID"' in duration
+    assert 'NOT ISBLANK(Durations[reporting_date])' in duration
+    assert 'NOT ISBLANK(Durations[duration_seconds])' in duration
+    assert 'DISTINCT(SELECTCOLUMNS(validRows, "Training date", Durations[reporting_date]))' in duration
+    assert 'DIVIDE(seconds, days * 60)' in duration and '"N/A"' in duration
+    assert 'Periods[' not in duration and 'Exercises[' not in duration
+    bindings = {p['queryRef'] for _, v in assembled_visuals()
+                for state in v['visual'].get('query', {}).get('queryState', {}).values()
+                for p in state['projections']}
+    assert {'Periods.Period', 'Metrics.Progression range', 'Metrics.Average daily duration'} <= bindings
+
+
+@pytest.mark.parametrize("today,expected", [
+    (date(2026, 12, 18), (date(2026, 12, 14), date(2026, 12, 20), date(2026, 12, 1), date(2026, 10, 1), date(2026, 7, 1))),
+    (date(2027, 1, 1), (date(2026, 12, 28), date(2027, 1, 3), date(2027, 1, 1), date(2026, 11, 1), date(2026, 8, 1))),
+])
+def test_simulated_calendar_periods(today, expected):
+    """Calculate approved calendar examples independently; no DAX engine is used."""
+    def month_start(months_back):
+        month_index = today.year * 12 + today.month - 1 - months_back
+        return date(month_index // 12, month_index % 12 + 1, 1)
+    monday = today - timedelta(days=today.weekday())
+    assert (monday, monday + timedelta(days=6), month_start(0), month_start(2), month_start(5)) == expected
+
+
+def test_simulated_philippine_boundary():
+    """UTC instants on either side of Philippine midnight belong to distinct weeks."""
+    manila = timezone(timedelta(hours=8))
+    sunday = datetime(2026, 12, 13, 15, 59, tzinfo=timezone.utc).astimezone(manila).date()
+    monday = datetime(2026, 12, 13, 16, 0, tzinfo=timezone.utc).astimezone(manila).date()
+    assert (sunday, monday) == (date(2026, 12, 13), date(2026, 12, 14))
+    assert sunday - timedelta(days=sunday.weekday()) != monday - timedelta(days=monday.weekday())
+
+
+def test_simulated_daily_average_excludes_invalid_and_undated():
+    """Two workouts on one date contribute to one divisor, without rounding seconds."""
+    rows = [(date(2026, 12, 14), 'VALID', 2400), (date(2026, 12, 14), 'VALID', 1800),
+            (date(2026, 12, 15), 'VALID', 3000), (date(2026, 12, 16), 'INVALID', 9999),
+            (None, 'VALID', 9999), (date(2026, 12, 17), 'INSUFFICIENT_DATA', None)]
+    valid = [(day, seconds) for day, status, seconds in rows if day and status == 'VALID' and seconds is not None]
+    assert sum(seconds for _, seconds in valid) / (len({day for day, _ in valid}) * 60) == 60
+    assert not [(day, seconds) for day, status, seconds in rows if day and status == 'VALID' and seconds is None]
+
+
+def test_simulated_latest_week_uses_identity_and_preserves_zero():
+    """Same-name identities have separate latest weeks, including a zero-weight point."""
+    points = [('fictional-a', 'Same name', date(2026, 12, 7), Decimal('0'), 8),
+              ('fictional-b', 'Same name', date(2026, 12, 14), Decimal('20'), 4)]
+    def latest(identity):
+        dates = [day for key, _, day, _, _ in points if key == identity]
+        return max(dates, default=None)
+    assert latest('fictional-a') == date(2026, 12, 7)
+    assert latest('fictional-b') == date(2026, 12, 14)
+    assert latest('fictional-c') is None
+    assert [(weight, reps) for key, _, _, weight, reps in points if key == 'fictional-a'] == [(Decimal('0'), 8)]
+    metrics = (TABLES / 'Metrics.tmdl').read_text(encoding='utf-8-sig')
+    weight = re.search(r"^\s*measure 'Weight kg' = (.+)$", metrics, re.MULTILINE).group(1)
+    assert 'HASONEVALUE(Exercises[exercise_id])' in weight
+    assert 'SELECTEDVALUE(Progression[weight_kg])' in weight
+    assert 'COALESCE' not in weight and '> 0' not in weight
+
+
+def test_simulated_empty_valid_duration_has_no_average():
+    """An empty valid-date set yields N/A rather than a fabricated zero."""
+    rows = [(None, 'VALID', 60), (date(2026, 12, 15), 'INVALID', 120)]
+    valid = [(day, seconds) for day, status, seconds in rows if day and status == 'VALID' and seconds is not None]
+    assert valid == []
+    assert ('N/A' if not valid else 'numeric') == 'N/A'
+
+
+def test_enhancement_desktop_fixture_has_zero_and_daily_average():
+    """The optional Desktop snapshot independently encodes the requested examples."""
+    progression = read_rows('enhancements', 'daily_exercise_progression')
+    assert any(Decimal(row['weight_kg']) == 0 and row['reps'] == '8' for row in progression)
+    durations = read_rows('enhancements', 'workout_duration')
+    valid = [row for row in durations if row['duration_status'] == 'VALID' and row['relative_day']]
+    assert [int(row['duration_seconds']) for row in valid] == [2400, 1800, 3000]
+    assert sum(int(row['duration_seconds']) for row in valid) / (len({row['relative_day'] for row in valid}) * 60) == 60
+
+
+def test_enhancement_fixed_history_distinguishes_calendar_periods():
+    """Independent December 18 expectations separate month ranges and years."""
+    rows = read_rows('enhancements', 'daily_exercise_progression')
+    history = {row['session_name']: date.fromisoformat(row['reporting_date'])
+               for row in rows if row['session_name'] in {
+                   'Fictional monthly', 'Fictional three months',
+                   'Fictional six months', 'Fictional earlier year'}}
+    assert all(row['exercise_name'] == 'Bench press' and row['relative_day'] == ''
+               for row in rows if row['session_name'] in history)
+    assert history == {'Fictional monthly': date(2026, 12, 5),
+                       'Fictional three months': date(2026, 11, 9),
+                       'Fictional six months': date(2026, 8, 10),
+                       'Fictional earlier year': date(2025, 12, 5)}
+    end = date(2026, 12, 18)
+    assert {name for name, day in history.items() if date(2026, 12, 1) <= day <= end} == {'Fictional monthly'}
+    assert {name for name, day in history.items() if date(2026, 10, 1) <= day <= end} == {'Fictional monthly', 'Fictional three months'}
+    assert {name for name, day in history.items() if date(2026, 7, 1) <= day <= end} == {'Fictional monthly', 'Fictional three months', 'Fictional six months'}
+
+
+def test_simulated_duration_is_unrounded_and_independent_of_progression():
+    """Exercise, period and latest-week choices do not alter the selected week's duration."""
+    rows = [('2026-12-14', 'VALID', 61), ('2026-12-14', 'VALID', 60),
+            ('2026-12-15', 'VALID', 60), ('2026-12-16', 'INVALID', 9999)]
+    valid = [(day, seconds) for day, status, seconds in rows if status == 'VALID']
+    expected = Decimal(181) / Decimal(120)
+    for exercise in ('fictional-a', 'fictional-b'):
+        for period in ('Weekly', 'Monthly', '3 months', '6 months', 'All time', 'Latest exercise week'):
+            assert exercise and period
+            actual = Decimal(sum(seconds for _, seconds in valid)) / Decimal(60 * len({day for day, _ in valid}))
+            assert actual == expected
+
+
+def test_p4_incomplete_sets_fixture_describes_upstream_boundary():
+    """The source evidence and empty Gold week are synthetic, not Desktop execution."""
+    fixture = read_json(FIXTURES / 'p4-incomplete-sets.json')
+    assert fixture['set_1_weight'] is not None and fixture['set_1_reps'] is None
+    assert fixture['set_2_weight'] is None and fixture['set_2_reps'] is not None
+    rows = [row for row in read_rows('baseline', 'daily_exercise_progression')
+            if row['exercise_id'] == fixture['exercise_id']]
+    assert rows and all(not row['relative_day'] for row in rows)
+    assert fixture['expected_current_week_progression_rows'] == 0

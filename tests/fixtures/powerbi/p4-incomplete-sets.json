@@ -1,0 +1,11 @@
+{
+  "description": "Fictional source evidence for the historical-only exercise in the baseline snapshot; no eligible Set 1 or Set 2 pair exists in the selected week.",
+  "exercise_id": "00000000-0000-4000-8000-000000000003",
+  "exercise_name": "Historical only",
+  "relative_day": 2,
+  "set_1_weight": 70,
+  "set_1_reps": null,
+  "set_2_weight": null,
+  "set_2_reps": 8,
+  "expected_current_week_progression_rows": 0
+}

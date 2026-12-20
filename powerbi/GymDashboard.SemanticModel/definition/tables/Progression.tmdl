@@ -27,7 +27,7 @@ table Progression
 
 	column reporting_date
 		dataType: dateTime
-		formatString: mmm d
+		formatString: mmm d, yyyy
 		lineageTag: d97e7d6d-89e9-488a-b9f4-27d0e9e7309e
 		summarizeBy: none
 		sourceColumn: reporting_date

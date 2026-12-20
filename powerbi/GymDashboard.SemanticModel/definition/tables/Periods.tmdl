@@ -1,0 +1,16 @@
+table Periods
+	column Period
+		dataType: string
+		summarizeBy: none
+		sourceColumn: [Period]
+		sortByColumn: Sort
+
+	column Sort
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: [Sort]
+
+	partition Periods = calculated
+		mode: import
+		source = DATATABLE("Period", STRING, "Sort", INTEGER, {{"Weekly", 1}, {"Monthly", 2}, {"3 months", 3}, {"6 months", 4}, {"All time", 5}, {"Latest exercise week", 6}})
