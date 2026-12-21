@@ -58,6 +58,8 @@ The dedicated `tests/test_p4_campaign.py` campaign reuses the Gold campaign fixt
 
 In Desktop, the owner observed 60 kg × 8 for November 30–December 6 and, for December 7–13, an empty progression chart with the exact approved no-data message and no fabricated zero point. The matching publication timestamp was **2026-12-20 07:31:48 UTC**. Guarded inventory-based cleanup committed, and independent restricted-runtime post-commit checks confirmed all 12 tables empty. This evidence verifies P4 without claiming production readiness.
 
+Separately, the December 20 offline verification reported **77 passed, 1 skipped** for the focused P4 and Power BI artifact suite and **946 passed, 260 skipped** for the full suite, with all six database opt-ins disabled. These offline checks do not execute the database campaign or establish Desktop rendering; their counts must not be combined with the separate P4 integration result above.
+
 ### Proposed owner-only P4 campaign
 
 Before running, obtain owner authorization for test-database writes and cleanup. Stop parallel writers, verify the V2 repository and branch, verify `gym_v2_test` and the test pipeline and Gold runtime identities, and confirm the twelve persisted Bronze, Silver and Gold tables are empty. Configure protected test runtime authentication separately; do not print credentials or password-file contents. The existing [Gold campaign prerequisites and guarded cleanup](gold-publication.md#proposed-synthetic-verification) apply. The pre-existing `data/private/` directory must be a real, Git-ignored directory. The campaign refuses an existing output directory and creates no automatic cleanup.
