@@ -1,0 +1,85 @@
+# Pipeline orchestration
+
+The Python entry point coordinates the existing schema verifier, Notion extractor, Bronze loader, Silver transformer and Gold publisher. It does not schedule runs, refresh Power BI or provide persistent monitoring. Use the configured project Python environment and the prerequisites in the [Notion](notion-schema-verification.md), [Bronze](bronze-ingestion.md), [Silver](silver-transformation.md) and [Gold](gold-publication.md) guides. The recorded synthetic database campaign is described separately below; live Notion orchestration has not been verified.
+
+## Environments and execution
+
+Choose an environment explicitly. The development command requires a private schema configuration, the existing Notion and database authentication setup, and both live authorizations. Supply the configuration path locally; do not share it or credentials:
+
+```bash
+.venv/Scripts/python.exe -B -m scripts.run_pipeline --environment dev \
+  --config '<local-configuration-path>' --allow-live-extraction --allow-live-processing
+```
+
+The verifier checks the configuration and live metadata. The extractor performs its own schema revalidation and then extracts workouts once. Bronze prepares one run with a new UUID and UTC-aware extraction timestamps; its existing controller owns persistence and retries. Silver processes all pending runs using its existing separate transactions. Gold owns its publication transaction. A failure stops subsequent stages; earlier commits are not undone. A zero Silver count and a verified unchanged Gold publication are successes.
+
+Synthetic mode loads the repository's fictional configuration, metadata and extraction from fixed paths; it does not contact Notion or use a private configuration. **It writes to the test database; it is not a dry run.** It uses the existing restricted test pipeline and Gold identities. The schemas, permissions and local authentication described in the linked guides must already be configured. Never point this campaign at development data.
+
+Before a synthetic campaign, stop all other writers and verify that all 12 Bronze, Silver and Gold test tables are empty using the existing [Gold campaign checks](gold-publication.md#proposed-synthetic-verification). Maintain exclusive operational control for the entire campaign and cleanup: the preflight reads are not a cross-stage lock. The inventory must be a new, unique file directly in Python's system temporary directory, protected by the current user's Windows permissions. Inspect and restrict that directory's ACL as needed before use; do not place an inventory in a shared or untrusted location. The inventory contains fictional payloads and identifiers; keep it local and retain it after failure or interruption.
+
+For a new campaign in Git Bash, generate a fresh path without creating the file; strip Windows carriage returns before exporting it:
+
+```bash
+inventory_path="$(.venv/Scripts/python.exe -B -c 'import os,tempfile,uuid; print(os.path.join(tempfile.gettempdir(), "gym-v2-orchestration-" + str(uuid.uuid4()) + ".jsonl"))')"
+inventory_path="${inventory_path%$'\r'}"
+if [[ "$inventory_path" == *$'\r'* ]]; then printf '%s\n' 'Invalid inventory path.' >&2; exit 1; fi
+export GYM_V2_ORCHESTRATION_INVENTORY="$inventory_path"
+.venv/Scripts/python.exe -B -m scripts.run_pipeline --environment synthetic-test --allow-test-write
+```
+
+The first invocation creates the inventory exclusively. Before writing Bronze, the CLI checks the test tables for unaccounted identities and reconciles each committed Bronze run with all its inventoried observations. An inventoried attempt with no persisted run or observations is allowed. The CLI rejects a nonempty inventory without its final newline, checks its size before appending, then flushes, synchronizes and revalidates the complete file before persistence. Reruns of the same campaign use that same trusted file; each invocation creates a new Bronze run. They are distinct from the Bronze controller's exact replay of the same prepared run. Identical data should not create a new Silver measurement version, although Gold publication metadata can advance. If the inventory is missing, incomplete, modified by an untrusted party or inconsistent with the database, stop and investigate; do not create a replacement or delete data to make the checks pass. These controls assume the owner protects the inventory and prevents concurrent writers; they do not establish isolation against another process using the same account.
+
+## Summary, failures and recovery
+
+Output uses fixed stage labels and `SUCCESS`, `FAILED` or `SKIPPED`. Exit code `0` means every required stage succeeded; `1` means a stage failed; `2` means arguments were rejected; an interrupt returns `130`. A representative successful first-run summary is:
+
+```text
+Environment: synthetic-test
+SCHEMA: SUCCESS
+EXTRACTION: SUCCESS
+BRONZE: SUCCESS
+SILVER: SUCCESS
+GOLD: SUCCESS
+Silver runs processed: 1
+Gold: REBUILT
+Overall: SUCCESS
+```
+
+When there is no pending work, Silver can instead report zero processed runs, and Gold can report `UNCHANGED` after verifying its existing publication; both are successful. Each fresh orchestrated extraction normally creates a new Bronze run, so those no-op outcomes are not assumed for a first run or an ordinary rerun.
+
+The output omits configuration paths, exception details and source identifiers. An unresolved Bronze commit or an invalid result returned after persistence may show the application-generated run UUID as the recovery reference. Stop and follow the read-only investigation in the [Bronze guide](bronze-ingestion.md); do not blindly restart. An unresolved Silver or Gold commit likewise requires investigation using the respective guide. A failure or interruption does not prove rollback, and a successful earlier stage can remain committed. The orchestrator adds no automatic recovery or whole-pipeline transaction.
+
+## Proposed integration campaign and cleanup
+
+The isolated integration test requires the existing PostgreSQL and Gold opt-ins plus a dedicated orchestration opt-in. It creates a fresh inventory and verifies an initially empty test database using both restricted identities. Use a fresh path generated as above, but do **not** run the synthetic CLI first. With all unrelated database opt-ins disabled, a proposed Git Bash command is:
+
+```bash
+export GYM_V2_GOLD_TEST_INVENTORY="$inventory_path"
+GYM_V2_RUN_POSTGRES_TESTS=1 GYM_V2_RUN_GOLD_TESTS=1 \
+GYM_V2_RUN_ORCHESTRATION_TESTS=1 GYM_V2_RUN_SILVER_TESTS=0 \
+GYM_V2_RUN_REPORTING_TESTS=0 GYM_V2_RUN_REPORTING_WRITE_PROBES=0 GYM_V2_RUN_P4_TESTS=0 \
+  .venv/Scripts/python.exe -B -m pytest -p no:cacheprovider tests/test_run_pipeline_integration.py -q
+```
+
+The campaign retains its inventory and synthetic database rows; it does not clean up automatically. After it stops, keep all writers stopped and follow the complete [owner-only guarded cleanup](gold-publication.md#owner-only-synthetic-cleanup) using the same `inventory_path`. Validate the inventory, perform the scoped transaction only against the verified test database, and independently check all twelve tables after commit with the restricted runtimes. If no run was inventoried or the inventory is untrusted, stop and investigate rather than forcing cleanup. Never use `TRUNCATE` or delete unrelated rows.
+
+## Recorded synthetic campaign evidence
+
+On December 22, 2026, the owner executed the synthetic PostgreSQL integration campaign: **1 passed in 8.83 seconds**. Both restricted runtime identities were verified, and all 12 persisted tables were empty before the campaign.
+
+The campaign recorded eight distinct inventoried Bronze runs and 24 source observations; Silver processed all eight runs. Four fictional measurement versions were retained: 60, 62.5, 65 and 67 kg, each paired with 8 repetitions. The identical rerun, accepted correction, invalid-correction quarantine, Gold rollback, Silver rollback and recovery checks passed. The final Gold progression was 67 kg × 8, with one duration record. The publication matched the latest Bronze run and covered all eight processed runs.
+
+The owner committed guarded inventory-based cleanup. Independent post-commit checks through both restricted runtime accounts confirmed all 12 tables were empty.
+
+## Offline checks and limitations
+
+The focused offline suite reported **67 passed, 1 skipped**; the full offline regression reported **1,013 passed, 261 skipped**. All seven database opt-ins were disabled. These checks use mocks and fictional fixtures and do not themselves prove database transactions, Notion connectivity or live end-to-end operation; the owner-executed synthetic database evidence is recorded above.
+
+Notion pagination is not an atomic snapshot. Live Notion orchestration and scheduled execution have not been verified. There is no durable recovery, cross-stage scheduler lock, daily scheduling, automatic report refresh or production-readiness claim.
+
+```bash
+GYM_V2_RUN_POSTGRES_TESTS=0 GYM_V2_RUN_GOLD_TESTS=0 GYM_V2_RUN_SILVER_TESTS=0 \
+GYM_V2_RUN_REPORTING_TESTS=0 GYM_V2_RUN_REPORTING_WRITE_PROBES=0 GYM_V2_RUN_P4_TESTS=0 \
+GYM_V2_RUN_ORCHESTRATION_TESTS=0 \
+  .venv/Scripts/python.exe -B -m pytest -p no:cacheprovider tests -q
+```

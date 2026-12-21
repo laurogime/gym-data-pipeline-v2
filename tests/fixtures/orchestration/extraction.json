@@ -1,0 +1,162 @@
+{
+  "sources": {
+    "exercise_entries": {
+      "database_id": "10000000-0000-4000-8000-000000000001",
+      "data_source_id": "20000000-0000-4000-8000-000000000001",
+      "records": [
+        {
+          "page_id": "30000000-0000-4000-8000-000000000001",
+          "created_time": "2026-01-02T03:04:05.000Z",
+          "last_edited_time": "2026-01-02T03:14:05.000Z",
+          "parent": {
+            "type": "data_source_id",
+            "data_source_id": "20000000-0000-4000-8000-000000000001"
+          },
+          "archived": false,
+          "is_archived": false,
+          "in_trash": false,
+          "properties": {
+            "workout_log": {
+              "id": "fictional_workout_log",
+              "type": "relation",
+              "value": [
+                {
+                  "id": "30000000-0000-4000-8000-000000000002"
+                }
+              ]
+            },
+            "exercise": {
+              "id": "fictional_exercise",
+              "type": "relation",
+              "value": [
+                {
+                  "id": "30000000-0000-4000-8000-000000000003"
+                }
+              ]
+            },
+            "set_1_weight": {
+              "id": "fictional_set_1_weight",
+              "type": "number",
+              "value": 60.5
+            },
+            "set_1_reps": {
+              "id": "fictional_set_1_reps",
+              "type": "number",
+              "value": null
+            },
+            "set_2_weight": {
+              "id": "fictional_set_2_weight",
+              "type": "number",
+              "value": null
+            },
+            "set_2_reps": {
+              "id": "fictional_set_2_reps",
+              "type": "number",
+              "value": 8
+            },
+            "set_3_weight": {
+              "id": "fictional_set_3_weight",
+              "type": "number",
+              "value": 72.5
+            },
+            "set_3_reps": {
+              "id": "fictional_set_3_reps",
+              "type": "number",
+              "value": 4
+            },
+            "created_time": {
+              "id": "fictional_created_time",
+              "type": "created_time",
+              "value": "2026-01-02T03:04:05.000Z"
+            },
+            "completed": {
+              "id": "fictional_completed",
+              "type": "checkbox",
+              "value": false
+            },
+            "treadmill_km": {
+              "id": "fictional_treadmill_km",
+              "type": "number",
+              "value": 1.25
+            }
+          }
+        }
+      ]
+    },
+    "workout_log": {
+      "database_id": "10000000-0000-4000-8000-000000000002",
+      "data_source_id": "20000000-0000-4000-8000-000000000002",
+      "records": [
+        {
+          "page_id": "30000000-0000-4000-8000-000000000002",
+          "created_time": "2026-01-02T03:04:05.000Z",
+          "last_edited_time": "2026-01-02T03:14:05.000Z",
+          "parent": {
+            "type": "data_source_id",
+            "data_source_id": "20000000-0000-4000-8000-000000000002"
+          },
+          "archived": false,
+          "is_archived": false,
+          "in_trash": false,
+          "properties": {
+            "session_name": {
+              "id": "fictional_session_name",
+              "type": "title",
+              "value": [
+                {
+                  "type": "text",
+                  "text": {
+                    "content": "Fictional session"
+                  },
+                  "plain_text": "Fictional session",
+                  "annotations": {
+                    "bold": true
+                  }
+                }
+              ]
+            },
+            "created_time": {
+              "id": "fictional_created_time",
+              "type": "created_time",
+              "value": "2026-01-02T03:04:05.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "exercise": {
+      "database_id": "10000000-0000-4000-8000-000000000003",
+      "data_source_id": "20000000-0000-4000-8000-000000000003",
+      "records": [
+        {
+          "page_id": "30000000-0000-4000-8000-000000000003",
+          "created_time": "2026-01-02T03:04:05.000Z",
+          "last_edited_time": "2026-01-02T03:14:05.000Z",
+          "parent": {
+            "type": "data_source_id",
+            "data_source_id": "20000000-0000-4000-8000-000000000003"
+          },
+          "archived": false,
+          "is_archived": false,
+          "in_trash": false,
+          "properties": {
+            "exercise_name": {
+              "id": "fictional_exercise_name",
+              "type": "title",
+              "value": [
+                {
+                  "type": "text",
+                  "text": {
+                    "content": "Fictional exercise"
+                  },
+                  "plain_text": "Fictional exercise",
+                  "href": null
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

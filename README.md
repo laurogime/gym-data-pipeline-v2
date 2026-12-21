@@ -73,7 +73,7 @@ See the [database guide](docs/bronze-database.md) and [manual validation record]
 | --- | --- |
 | Architecture decisions | [Database selection](docs/decisions/adr-001-database-selection.md), [dashboard selection](docs/decisions/dashboard-tool-selection.md) |
 | Source integration | [Notion mapping](docs/notion-field-map.md), [schema verification](docs/notion-schema-verification.md), [extraction](docs/notion-workout-extraction.md) |
-| Data layers | [Bronze database](docs/bronze-database.md), [Bronze ingestion](docs/bronze-ingestion.md), [Silver](docs/silver-transformation.md), [Gold](docs/gold-publication.md) |
+| Data layers | [Bronze database](docs/bronze-database.md), [Bronze ingestion](docs/bronze-ingestion.md), [Silver](docs/silver-transformation.md), [Gold](docs/gold-publication.md), [orchestration](docs/pipeline-orchestration.md) |
 | Reporting and evidence | [Reporting access](docs/power-bi-reporting-access.md), [dashboard](docs/power-bi-dashboard.md), [manual validation](docs/manual-pipeline-validation.md), [acceptance checklist](docs/definition-of-done.md) |
 | Project tracking | [Repository](https://github.com/laurogime/gym-data-pipeline-v2), [project board](https://github.com/users/laurogime/projects/3), [issues](https://github.com/laurogime/gym-data-pipeline-v2/issues), [pull requests](https://github.com/laurogime/gym-data-pipeline-v2/pulls) |
 

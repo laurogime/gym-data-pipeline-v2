@@ -1,0 +1,78 @@
+{
+  "sources": {
+    "exercise_entries": {
+      "database_id": "10000000-0000-4000-8000-000000000001",
+      "data_source_id": "20000000-0000-4000-8000-000000000001",
+      "properties": {
+        "workout_log": {
+          "id": "fictional_workout_log",
+          "type": "relation"
+        },
+        "exercise": {
+          "id": "fictional_exercise",
+          "type": "relation"
+        },
+        "set_1_weight": {
+          "id": "fictional_set_1_weight",
+          "type": "number"
+        },
+        "set_1_reps": {
+          "id": "fictional_set_1_reps",
+          "type": "number"
+        },
+        "set_2_weight": {
+          "id": "fictional_set_2_weight",
+          "type": "number"
+        },
+        "set_2_reps": {
+          "id": "fictional_set_2_reps",
+          "type": "number"
+        },
+        "set_3_weight": {
+          "id": "fictional_set_3_weight",
+          "type": "number"
+        },
+        "set_3_reps": {
+          "id": "fictional_set_3_reps",
+          "type": "number"
+        },
+        "created_time": {
+          "id": "fictional_created_time",
+          "type": "created_time"
+        },
+        "completed": {
+          "id": "fictional_completed",
+          "type": "checkbox"
+        },
+        "treadmill_km": {
+          "id": "fictional_treadmill_km",
+          "type": "number"
+        }
+      }
+    },
+    "workout_log": {
+      "database_id": "10000000-0000-4000-8000-000000000002",
+      "data_source_id": "20000000-0000-4000-8000-000000000002",
+      "properties": {
+        "session_name": {
+          "id": "fictional_session_name",
+          "type": "title"
+        },
+        "created_time": {
+          "id": "fictional_created_time",
+          "type": "created_time"
+        }
+      }
+    },
+    "exercise": {
+      "database_id": "10000000-0000-4000-8000-000000000003",
+      "data_source_id": "20000000-0000-4000-8000-000000000003",
+      "properties": {
+        "exercise_name": {
+          "id": "fictional_exercise_name",
+          "type": "title"
+        }
+      }
+    }
+  }
+}
