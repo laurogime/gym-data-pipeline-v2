@@ -1,75 +1,84 @@
 # Gym Data Pipeline V2
 
-Gym Data Pipeline V2 is a local-first Data Engineering project that transforms workout records from Notion into structured datasets for analysis in Power BI.
+I built this local-first data engineering project to turn workout records in Notion into reliable, historical data for analysis. Notion entries can be edited, corrected or linked incorrectly; a simple export does not explain which measurements remain valid or preserve their history. The pipeline validates and loads those records into PostgreSQL, then presents exercise progression and estimated workout duration in Power BI Desktop.
 
-The project focuses on reliable data ingestion, historical data preservation, validation, reproducibility, and automated reporting.
+## Dashboard Preview
 
-**Architecture:** Notion → Python → PostgreSQL → Power BI
+![Illustrative workout analytics dashboard mockup with exercise progression and workout duration](docs/assets/workout-analytics-mockup.png)
 
-## Project status
+*Illustrative dashboard mockup using synthetic workout data. The editable Power BI project and its validation fixtures are available in this repository.* The image is a recreated mockup, not a Desktop screenshot or execution evidence.
 
-**Current phase: M2 — Power BI Reporting**
+## System Architecture
 
-### Implemented
+```mermaid
+flowchart LR
+    N[Notion API] --> P[Python extraction<br/>and source validation]
+    subgraph DB[PostgreSQL]
+        B[Bronze<br/>source records] --> S[Silver<br/>validation and history] --> G[Gold<br/>reporting data]
+    end
+    P --> B
+    G --> R[Restricted read-only<br/>reporting access] --> BI[Power BI Desktop]
+```
 
-- Read-only Notion API schema verification for three data sources: Exercise Entries, Workout Log, and Exercise.
-- Property-ID-based field mapping and schema validation.
-- Python workout extractor with record and relation pagination, bounded retries, and integrity checks.
-- PostgreSQL Bronze ingestion and Silver validation with measurement-version history.
-- Gold progression and workout-duration tables, a daily progression view, and a transactional publication controller.
-- Environment-specific, read-only PostgreSQL reporting roles for the approved Gold reporting objects.
-- Automated synthetic testing and reproducible documentation.
-- GitHub Issues, pull requests, and engineering review workflow.
+| Technology | Responsibility |
+| --- | --- |
+| Notion API | Read workout, exercise and session sources. |
+| Python | Validate schemas, extract records and run the data layers. |
+| PostgreSQL | Preserve source records, validate history and publish reporting data. |
+| Power BI Desktop | Explore progression and estimated duration through manually refreshed imports. |
+| pytest | Automated validation, regression testing and synthetic integration checks. |
 
-**Verification:** Live Notion schema verification succeeded. The Lead Engineer reported an authorized live Bronze ingestion and reconciliation of extraction and persistence counts for all three sources; those counts do not establish an atomic Notion snapshot. Issue #22 offline regression runs reported **858 passed, 212 skipped in 3.74 seconds** and, most recently, **858 passed, 212 skipped in 3.64 seconds**; all PostgreSQL test opt-ins were disabled for the prior run. A recovered Gold PostgreSQL integration transcript reports **70 passed in 65.80s (0:01:05)**. Recovered owner evidence also reports that repeated setup preserved definitions and data, and records the expected error during a controlled schema drift rejection probe.
+## Key Engineering Decisions
 
-The Lead Engineer further verified that the test Gold runtime was denied connection to `gym_v2_dev` specifically because it lacked `CONNECT` privilege (exit code 2). A temporary unauthorized `UPDATE` grant succeeded in an uncommitted transaction; the Gold validator rejected it with `ERROR: Existing Gold grants are incompatible.`, rollback succeeded, and the privilege was confirmed absent. Bronze, Silver, and Gold schema validators also succeeded without incompatibility errors, and temporary schema-verification objects were removed. This confirms current schema consistency; exact historical before-and-after restoration evidence remains unavailable. The Issue #22 executions are not tied to a captured implementation hash; see the Gold guide for details.
+- **Stable identities:** Notion page and property IDs, schema checks and relation validation protect mappings from display-name changes. Extraction handles record and relation pagination with bounded retries.
+- **Traceable changes:** Bronze preserves source observations. Silver keeps measurement versions; checkbox-only edits do not create a measurement version, and an invalid correction does not replace the last accepted measurement.
+- **Paired measurements:** Gold uses complete weight–rep pairs from Sets 1 and 2. The daily view selects one winning session result per exercise and local day while keeping its paired reps; session-level Gold rows remain separate.
+- **Trustworthy reporting:** Duration uses entry timestamps and quality classifications. Gold publication is transactional, and a restricted read-only role exposes approved reporting objects to Power BI.
 
-For Issue #24, the Lead Engineer reported an authorized manual Notion-to-Gold run, independent source and historical reconciliation, a synthetic acceptance campaign, an unchanged live rerun, and restoration into an isolated local database. A separate final targeted campaign reported **7 passed, 70 deselected in 7.78 seconds**; its inventory-scoped cleanup was independently verified by table counts. The [manual pipeline validation guide](docs/manual-pipeline-validation.md) records the evidence and its limits. Those historical executions are not independently bound to captured working-tree content hashes, and live enumeration does not establish an atomic Notion snapshot or access to deleted or inaccessible pages.
+## Data Quality and Validation
 
-For Issue #26, the Lead Engineer verified synthetic reporting access and restricted permissions, provisioned the development reporting role, and connected Power BI Desktop locally in Import mode to the three approved Gold objects. The [reporting access guide](docs/power-bi-reporting-access.md) records the separate test results, cleanup evidence, shared-instance and local unencrypted-connection limits, and remaining security checks. Connectivity and import do not verify dashboard calculations, visuals, or refresh.
+The [acceptance checklist](docs/definition-of-done.md) records **33 of 33 cases verified**. The December 20, 2026 offline checks reported **77 passed, 1 skipped** for the focused P4 and Power BI artifact suite and **946 passed, 260 skipped** for the full suite, with all six database opt-ins disabled. Static artifact checks and simulated calculations do not execute Power BI.
 
-These results cover only the checks described above; implementation alone does not establish complete end-to-end pipeline or dashboard behavior.
+A separate synthetic PostgreSQL P4 campaign reported **1 passed in 2.09 seconds** and linked incomplete source sets to the Desktop empty state. Guarded inventory-based cleanup committed; independent restricted-runtime checks confirmed all 12 persisted test tables empty. The [dashboard guide](docs/power-bi-dashboard.md) records the owner-observed Desktop results and campaign details.
 
-### In development
+The owner also reported live schema verification, source and historical reconciliation, and restoration of a backup into an isolated database. Notion pagination is not an atomic snapshot; inaccessible or deleted pages are outside that reconciliation. Some historical executions lack captured working-tree hashes, and security verification has documented limits. See [manual validation](docs/manual-pipeline-validation.md), [Gold publication](docs/gold-publication.md) and [reporting access](docs/power-bi-reporting-access.md) for evidence and qualifications. Dense All-time charts may suppress labels; second-machine reproduction remains unverified. These results do not establish production readiness.
 
-- **M2 — Power BI Dashboard:** The public editable project uses synthetic data by default; the owner keeps the live-data dashboard in a separate private copy. On December 15–16, 2026, the Lead Engineer completed the synthetic dashboard campaign and refreshed a fresh private copy of the corrected project against PostgreSQL. The initial import loaded 788 progression rows and 111 duration rows but failed on the publication timestamp; PostgreSQL-side UTC conversion resolved the error. The corrected private copy reproduced the earlier chart results. Issue #30 adds progression periods, explicit latest-exercise-week navigation and a weekly estimated daily duration KPI. The owner verified these features in Desktop using synthetic data; see the [dashboard guide](docs/power-bi-dashboard.md) for the evidence and limitations.
-- **M3 — Daily Automation:** Scheduled execution, dashboard refresh, monitoring, and recovery.
+## Project Milestones
 
-The [acceptance checklist](docs/definition-of-done.md) records **33 of 33 cases verified**. For P4, the Lead Engineer's December 20 synthetic source-to-dashboard campaign reported **1 passed in 2.09 seconds**, followed by verified inventory-based cleanup. The December 20 offline checks reported **77 passed, 1 skipped** for the focused P4 and Power BI suite and **946 passed, 260 skipped** for the full suite; all six database opt-ins were disabled. These offline results are separate from the owner's database and Desktop observations. Dense All-time charts may suppress some data labels, second-machine reproduction remains unverified, and daily automation remains M3 scope. These results do not establish production readiness.
+| Milestone | Status |
+| --- | --- |
+| M1 — Manual Pipeline | Completed |
+| M2 — Power BI Dashboard | Completed |
+| M3 — Daily Automation | Planned |
 
-## Public access and data privacy
+Pipeline execution and Power BI refresh remain manual. Scheduling, operational monitoring, automatic refresh and unattended recovery are not implemented.
 
-This repository is **publicly available for technical review, learning, and portfolio evaluation**.
+## Getting Started
 
-Visitors can inspect the source code, documentation, engineering decisions, GitHub Issues, pull requests, and available test evidence.
+Open [GymDashboard.pbip](powerbi/GymDashboard.pbip) in Power BI Desktop and refresh the embedded synthetic default. It needs no private workout records, Notion credentials or PostgreSQL connection. Use the [dashboard guide](docs/power-bi-dashboard.md) for fixture selection, setup and troubleshooting; keep real-data reports and caches private.
 
-Real workout records, API credentials, and private configuration are kept outside the tracked repository. Public configuration examples and automated test fixtures use fictional or synthetic data.
+With the existing project virtual environment and pytest available, run the offline suite from the repository root in Git Bash:
 
-A preliminary security review found no confirmed exposure of private data. This does not constitute a guarantee against every possible disclosure.
+```bash
+GYM_V2_RUN_POSTGRES_TESTS=0 GYM_V2_RUN_GOLD_TESTS=0 GYM_V2_RUN_SILVER_TESTS=0 \
+GYM_V2_RUN_REPORTING_TESTS=0 GYM_V2_RUN_REPORTING_WRITE_PROBES=0 GYM_V2_RUN_P4_TESTS=0 \
+  .venv/Scripts/python.exe -B -m pytest -p no:cacheprovider tests -q
+```
 
-**Public resources:**
+See the [database guide](docs/bronze-database.md) and [manual validation record](docs/manual-pipeline-validation.md) for setup and verification details.
 
-- [GitHub Repository](https://github.com/laurogime/gym-data-pipeline-v2)
-- [Development Project Board](https://github.com/users/laurogime/projects/3)
-- [GitHub Issues](https://github.com/laurogime/gym-data-pipeline-v2/issues)
-- [Pull Requests](https://github.com/laurogime/gym-data-pipeline-v2/pulls)
+## Technical Documentation
 
-## Documentation
+| Purpose | Guides |
+| --- | --- |
+| Architecture decisions | [Database selection](docs/decisions/adr-001-database-selection.md), [dashboard selection](docs/decisions/dashboard-tool-selection.md) |
+| Source integration | [Notion mapping](docs/notion-field-map.md), [schema verification](docs/notion-schema-verification.md), [extraction](docs/notion-workout-extraction.md) |
+| Data layers | [Bronze database](docs/bronze-database.md), [Bronze ingestion](docs/bronze-ingestion.md), [Silver](docs/silver-transformation.md), [Gold](docs/gold-publication.md) |
+| Reporting and evidence | [Reporting access](docs/power-bi-reporting-access.md), [dashboard](docs/power-bi-dashboard.md), [manual validation](docs/manual-pipeline-validation.md), [acceptance checklist](docs/definition-of-done.md) |
+| Project tracking | [Repository](https://github.com/laurogime/gym-data-pipeline-v2), [project board](https://github.com/users/laurogime/projects/3), [issues](https://github.com/laurogime/gym-data-pipeline-v2/issues), [pull requests](https://github.com/laurogime/gym-data-pipeline-v2/pulls) |
 
-- [Database selection — ADR-001](docs/decisions/adr-001-database-selection.md)
-- [Dashboard tool selection](docs/decisions/dashboard-tool-selection.md)
-- [Notion field mapping](docs/notion-field-map.md)
-- [Notion schema verification](docs/notion-schema-verification.md)
-- [Notion workout extraction](docs/notion-workout-extraction.md)
-- [Bronze ingestion](docs/bronze-ingestion.md)
-- [Silver validation and measurement history](docs/silver-transformation.md)
-- [Gold publication](docs/gold-publication.md)
-- [Power BI reporting access](docs/power-bi-reporting-access.md)
-- [Power BI dashboard](docs/power-bi-dashboard.md)
-- [Manual pipeline validation](docs/manual-pipeline-validation.md)
-- [Definition of Done and acceptance criteria](docs/definition-of-done.md)
+## Data Privacy and AI-Assisted Development
 
-## AI-assisted development
+Real workout records remain outside the tracked repository; credentials and private configuration are excluded. Public fixtures are fictional or synthetic. A preliminary security review found no confirmed private-data exposure, but cannot guarantee that every possible disclosure has been excluded.
 
-AI assists with planning, coding, and related development work. The Lead Engineer remains responsible for engineering decisions, reviewing AI-generated code, independently verifying results, and approving changes. AI-generated output is not automatically considered correct or verified.
+AI assists with planning, coding and documentation. I remain responsible for engineering decisions, reviewing generated code, independently verifying results and approving changes. AI-generated output is not automatically considered correct or verified.
