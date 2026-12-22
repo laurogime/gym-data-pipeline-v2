@@ -17,6 +17,12 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+@pytest.fixture(autouse=True)
+def isolated_operational_logs(monkeypatch, tmp_path):
+    """Keep the optional synthetic campaign's operational logs in its temporary area."""
+    monkeypatch.setattr(pipeline.operational_logging, 'LOG_DIR', tmp_path / 'data' / 'private' / 'logs')
+
+
 def read(query, role='pipeline'):
     """Inspect committed synthetic state through an independently verified connection."""
     connection = verified_connection('gold' if role == 'gold' else 'runtime')

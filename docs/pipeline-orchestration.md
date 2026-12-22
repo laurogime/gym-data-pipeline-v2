@@ -1,6 +1,6 @@
 # Pipeline orchestration
 
-The Python entry point coordinates the existing schema verifier, Notion extractor, Bronze loader, Silver transformer and Gold publisher. It does not schedule runs, refresh Power BI or provide persistent monitoring. Use the configured project Python environment and the prerequisites in the [Notion](notion-schema-verification.md), [Bronze](bronze-ingestion.md), [Silver](silver-transformation.md) and [Gold](gold-publication.md) guides. The recorded synthetic database campaign is described separately below; live Notion orchestration has not been verified.
+The Python entry point coordinates the existing schema verifier, Notion extractor, Bronze loader, Silver transformer and Gold publisher. It records local operational events but does not schedule runs, refresh Power BI or run a monitoring service. Use the configured project Python environment and the prerequisites in the [Notion](notion-schema-verification.md), [Bronze](bronze-ingestion.md), [Silver](silver-transformation.md) and [Gold](gold-publication.md) guides. The recorded synthetic database campaign is described separately below; live Notion orchestration has not been verified.
 
 ## Environments and execution
 
@@ -49,6 +49,20 @@ When there is no pending work, Silver can instead report zero processed runs, an
 
 The output omits configuration paths, exception details and source identifiers. An unresolved Bronze commit or an invalid result returned after persistence may show the application-generated run UUID as the recovery reference. Stop and follow the read-only investigation in the [Bronze guide](bronze-ingestion.md); do not blindly restart. An unresolved Silver or Gold commit likewise requires investigation using the respective guide. A failure or interruption does not prove rollback, and a successful earlier stage can remain committed. The orchestrator adds no automatic recovery or whole-pipeline transaction.
 
+## Local operational events
+
+Each authorized invocation creates an independent operational execution ID and appends JSON Lines to `data/private/logs/pipeline.jsonl`. The existing `/data/private/` Git exclusion covers the log and its backups. Help and rejected arguments create no log. The fixed destination rejects symbolic links and Windows junctions in its checked directories and log files, and existing log files with multiple hard links. Restrict directory and file permissions to the current Windows account and necessary system administrators, and recheck inherited permissions after creation; see the [local PostgreSQL guide](local-postgresql-setup.md) for Windows ACL guidance. These local permissions do not protect against unrestricted processes running under the same account.
+
+Events contain a UTC-aware `timestamp`, operational `execution_id`, validated `environment`, `event`, `status`, and nonnegative monotonic `elapsed_seconds`. Stage events include `stage`; stage outcomes also include `stage_elapsed_seconds`. Terminal events include `exit_code`. Failure categories, where applicable, are fixed to `STAGE_FAILURE` or `INTERRUPTED`. No configuration paths, credentials, raw exceptions, source IDs, Bronze recovery UUIDs or workout records are logged. For example, this fictional terminal event illustrates the structure:
+
+```json
+{"timestamp":"2026-01-01T00:00:00+00:00","execution_id":"00000000-0000-4000-8000-000000000001","environment":"synthetic-test","event":"execution_end","status":"SUCCESS","elapsed_seconds":1.25,"exit_code":0}
+```
+
+The active file rotates at 5 MiB, retaining at most five backups named `pipeline.jsonl.1` through `pipeline.jsonl.5`. On startup, retained files are inspected together for a start without a terminal event. Such a candidate has an **unknown outcome** and may still be active; it is not proof of failure or rollback. The current invocation is excluded. A warning also appears if retained history is malformed, truncated, contradictory or may have expired. Retained boundaries are checked in order and for consistent environments and outcomes; a terminal whose older start has expired is not by itself contradictory. Older events can expire, so absence of a warning does not prove every historical run completed. An unterminated active file prevents new logging until the owner investigates it.
+
+Inspect the local active file and retained backups in chronological order, oldest backup first, without sharing them unnecessarily. Correlate only the operational IDs and fixed stage states; use the relevant recovery guide to investigate database state. Avoid automatic restarts. Initial log creation and the first event must succeed before pipeline work begins. A write, flush or rotation failure stops further work, reports a fixed diagnostic and prevents a successful exit; already committed changes remain in place. A failed or interrupted final flush can leave bytes visible even though their durable persistence was not confirmed, so reconcile a terminal event with the actual CLI result. Logging stops on interruption rather than appending another potentially contradictory outcome. If the pipeline had already failed, its existing failure and recovery guidance are preserved. No recursive logging or automatic recovery is attempted.
+
 ## Proposed integration campaign and cleanup
 
 The isolated integration test requires the existing PostgreSQL and Gold opt-ins plus a dedicated orchestration opt-in. It creates a fresh inventory and verifies an initially empty test database using both restricted identities. Use a fresh path generated as above, but do **not** run the synthetic CLI first. With all unrelated database opt-ins disabled, a proposed Git Bash command is:
@@ -73,7 +87,7 @@ The owner committed guarded inventory-based cleanup. Independent post-commit che
 
 ## Offline checks and limitations
 
-The focused offline suite reported **67 passed, 1 skipped**; the full offline regression reported **1,013 passed, 261 skipped**. All seven database opt-ins were disabled. These checks use mocks and fictional fixtures and do not themselves prove database transactions, Notion connectivity or live end-to-end operation; the owner-executed synthetic database evidence is recorded above.
+Before operational logging was added, the Issue #34 focused offline suite reported **67 passed, 1 skipped** and the full offline regression reported **1,013 passed, 261 skipped**. All seven database opt-ins were disabled. These checks use mocks and fictional fixtures and do not themselves prove database transactions, Notion connectivity or live end-to-end operation; the owner-executed synthetic database evidence is recorded above.
 
 Notion pagination is not an atomic snapshot. Live Notion orchestration and scheduled execution have not been verified. There is no durable recovery, cross-stage scheduler lock, daily scheduling, automatic report refresh or production-readiness claim.
 

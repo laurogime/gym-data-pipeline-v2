@@ -12,6 +12,12 @@ import pytest
 from scripts import run_pipeline as pipeline
 
 
+@pytest.fixture(autouse=True)
+def isolated_operational_logs(monkeypatch, tmp_path):
+    """Keep every offline orchestration test away from private project logs."""
+    monkeypatch.setattr(pipeline.operational_logging, 'LOG_DIR', tmp_path / 'data' / 'private' / 'logs')
+
+
 @pytest.fixture
 def harness(monkeypatch):
     """Replace each external stage and record ordering without using private data."""
