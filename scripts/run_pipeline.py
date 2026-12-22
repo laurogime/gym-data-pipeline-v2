@@ -14,6 +14,7 @@ from scripts import ingest_bronze as bronze
 from scripts import publish_gold as gold
 from scripts import transform_silver as silver
 from scripts import verify_notion_schema as schema
+from scripts import operational_logging
 from scripts.database import connect_database
 
 
@@ -29,6 +30,18 @@ class PipelineError(RuntimeError):
 
 class InvalidPersistenceResult(PipelineError):
     """Indicate that persistence returned an unusable result after a possible commit."""
+
+
+class LoggingInterrupted(KeyboardInterrupt):
+    """Distinguish interruption while recording events from interruption in a stage."""
+
+
+def _emit_event(log, *args, **kwargs):
+    """Stop recording after an interrupt, since the event may already be on disk."""
+    try:
+        log.emit(*args, **kwargs)
+    except KeyboardInterrupt:
+        raise LoggingInterrupted from None
 
 
 class SafeParser(argparse.ArgumentParser):
@@ -273,6 +286,15 @@ def run(args):
     current = 'SCHEMA'
     run_id = None
     try:
+        log = operational_logging.OperationalLog(args.environment)
+    except KeyboardInterrupt:
+        return states, details, 'Interrupted before pipeline processing.', 130
+    except Exception:
+        return states, details, 'Operational logging unavailable; stop and investigate.', 1
+    if log.incomplete or log.history_uncertain:
+        details['history_warning'] = True
+    try:
+        _emit_event(log, 'stage_start', 'STARTED', stage=current)
         synthetic = args.environment == 'synthetic-test'
         configuration = load_fixture('configuration') if synthetic else schema.load_configuration(Path(args.config))
         if schema.check_configuration(configuration):
@@ -281,13 +303,17 @@ def run(args):
         if schema.validate_schema(configuration, metadata):
             raise PipelineError('Schema failed.')
         states[current] = 'SUCCESS'
+        _emit_event(log, 'stage_end', 'SUCCESS', stage=current)
         current = 'EXTRACTION'
+        _emit_event(log, 'stage_start', 'STARTED', stage=current)
         run_id = uuid4()
         started = datetime.now(timezone.utc)
         extraction = load_fixture('extraction') if synthetic else extractor.extract_workouts(configuration)
         completed = datetime.now(timezone.utc)
         states[current] = 'SUCCESS'
+        _emit_event(log, 'stage_end', 'SUCCESS', stage=current)
         current = 'BRONZE'
+        _emit_event(log, 'stage_start', 'STARTED', stage=current)
         prepared = bronze.prepare_extraction(configuration, extraction, run_id, started, completed)
         if synthetic:
             path = inventory_path()
@@ -299,22 +325,33 @@ def run(args):
                 or type(result[1]) is not int or not 1 <= result[1] <= bronze.MAX_ATTEMPTS):
             raise InvalidPersistenceResult('Invalid persistence result.')
         states[current] = 'SUCCESS'
+        _emit_event(log, 'stage_end', 'SUCCESS', stage=current)
         current = 'SILVER'
+        _emit_event(log, 'stage_start', 'STARTED', stage=current)
         count = silver.transform('test' if synthetic else 'dev', allow_live_processing=not synthetic)
         if type(count) is not int or count < 0:
             raise PipelineError('Silver returned an invalid result.')
         details['silver_count'] = count
         states[current] = 'SUCCESS'
+        _emit_event(log, 'stage_end', 'SUCCESS', stage=current)
         current = 'GOLD'
+        _emit_event(log, 'stage_start', 'STARTED', stage=current)
         rebuilt = gold.publish('test' if synthetic else 'dev', allow_live_processing=not synthetic)
         if type(rebuilt) is not bool:
             raise PipelineError('Gold returned an invalid result.')
         details['gold_outcome'] = 'REBUILT' if rebuilt else 'UNCHANGED'
         states[current] = 'SUCCESS'
+        _emit_event(log, 'stage_end', 'SUCCESS', stage=current)
+        _emit_event(log, 'execution_end', 'SUCCESS', exit_code=0)
         return states, details, None, 0
+    except LoggingInterrupted:
+        return states, details, 'Interrupted during operational logging; stop and investigate.', 130
     except KeyboardInterrupt:
         states[current] = 'FAILED'
-        return states, details, 'Interrupted; stop and investigate any in-progress commit.', 130
+        guidance = 'Interrupted; stop and investigate any in-progress commit.'
+        code, category = 130, 'INTERRUPTED'
+    except operational_logging.LoggingFailure:
+        return states, details, 'Operational logging unavailable; stop and investigate.', 1
     except Exception as error:
         states[current] = 'FAILED'
         guidance = None
@@ -327,7 +364,21 @@ def run(args):
               or (current == 'GOLD' and isinstance(error, gold.GoldPublicationError)
                   and str(error) == 'The publication commit outcome is unresolved; stop and investigate.')):
             guidance = 'Commit outcome unresolved; stop and investigate before retrying.'
-        return states, details, guidance, 1
+        code, category = 1, 'STAGE_FAILURE'
+    try:
+        _emit_event(log, 'stage_end', 'FAILED', stage=current, failure_category=category)
+        for stage in STAGES[STAGES.index(current) + 1:]:
+            _emit_event(log, 'stage_end', 'SKIPPED', stage=stage)
+        _emit_event(log, 'execution_end', 'INTERRUPTED' if code == 130 else 'FAILED',
+                    failure_category=category, exit_code=code)
+    except LoggingInterrupted:
+        diagnostic = 'Interrupted during operational logging; stop and investigate.'
+        guidance = (guidance + ' ' + diagnostic) if guidance else diagnostic
+        code = 130
+    except operational_logging.LoggingFailure:
+        diagnostic = 'Operational logging unavailable; stop and investigate.'
+        guidance = (guidance + ' ' + diagnostic) if guidance else diagnostic
+    return states, details, guidance, code
 
 
 def main(argv=None):
@@ -348,6 +399,8 @@ def main(argv=None):
         print('Silver runs processed: ' + str(details['silver_count']))
     if 'gold_outcome' in details:
         print('Gold: ' + details['gold_outcome'])
+    if details.get('history_warning'):
+        print('Previous execution history may be incomplete or still active; inspect operational logs.')
     print('Overall: ' + ('SUCCESS' if code == 0 else 'FAILED'))
     if guidance:
         print(guidance)
