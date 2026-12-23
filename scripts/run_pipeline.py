@@ -15,6 +15,7 @@ from scripts import publish_gold as gold
 from scripts import transform_silver as silver
 from scripts import verify_notion_schema as schema
 from scripts import operational_logging
+from scripts import execution_lock
 from scripts.database import connect_database
 
 
@@ -74,12 +75,25 @@ def parse_arguments(argv=None):
     parser.add_argument('--allow-live-processing', action=SingleOccurrence, nargs=0, default=False)
     parser.add_argument('--allow-test-write', action=SingleOccurrence, nargs=0, default=False)
     args = parser.parse_args(argv)
-    if args.environment == 'dev':
-        if not args.config or not args.allow_live_extraction or not args.allow_live_processing or args.allow_test_write:
-            raise PipelineError('Invalid authorization.')
-    elif args.config is not None or args.allow_live_extraction or args.allow_live_processing or not args.allow_test_write:
-        raise PipelineError('Invalid authorization.')
+    _validate_arguments(args)
     return args
+
+
+def _validate_arguments(args):
+    """Check authorization before a direct or CLI invocation can acquire the lock."""
+    try:
+        if any(type(value) is not bool for value in (
+                args.allow_live_extraction, args.allow_live_processing, args.allow_test_write)):
+            raise PipelineError('Invalid authorization.')
+        if args.environment == 'dev':
+            if (not isinstance(args.config, str) or not args.config
+                    or not args.allow_live_extraction or not args.allow_live_processing or args.allow_test_write):
+                raise PipelineError('Invalid authorization.')
+        elif (args.environment != 'synthetic-test' or args.config is not None
+              or args.allow_live_extraction or args.allow_live_processing or not args.allow_test_write):
+            raise PipelineError('Invalid authorization.')
+    except AttributeError:
+        raise PipelineError('Invalid authorization.')
 
 
 def load_fixture(name):
@@ -279,7 +293,7 @@ def append_inventory(path, run_id, pages, targets, extraction):
         raise PipelineError('Invalid campaign inventory.')
 
 
-def run(args):
+def _run_locked(args):
     """Run required stages in order and return states, details, guidance and exit code."""
     states = {name: 'SKIPPED' for name in STAGES}
     details = {}
@@ -379,6 +393,30 @@ def run(args):
         diagnostic = 'Operational logging unavailable; stop and investigate.'
         guidance = (guidance + ' ' + diagnostic) if guidance else diagnostic
     return states, details, guidance, code
+
+
+def run(args):
+    """Protect direct and CLI executions with one lock before logging or processing."""
+    states = {name: 'SKIPPED' for name in STAGES}
+    result = None
+    try:
+        _validate_arguments(args)
+        with execution_lock.ExecutionLock():
+            result = _run_locked(args)
+        return result
+    except PipelineError:
+        return states, {}, 'Invalid arguments.', 2
+    except execution_lock.LockBusy:
+        return states, {}, 'Pipeline execution already in progress.', 3
+    except KeyboardInterrupt:
+        if result is not None:
+            return result[0], result[1], (result[2] + ' ' if result[2] else '') + 'Interrupted during lock release.', 130
+        return states, {}, 'Interrupted before pipeline processing completed.', 130
+    except Exception:
+        if result is not None:
+            guidance = (result[2] + ' ' if result[2] else '') + 'Pipeline lock release failed; stop and investigate.'
+            return result[0], result[1], guidance, result[3] if result[3] else 1
+        return states, {}, 'Pipeline lock unavailable; stop and investigate.', 1
 
 
 def main(argv=None):

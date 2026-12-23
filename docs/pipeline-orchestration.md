@@ -31,7 +31,7 @@ The first invocation creates the inventory exclusively. Before writing Bronze, t
 
 ## Summary, failures and recovery
 
-Output uses fixed stage labels and `SUCCESS`, `FAILED` or `SKIPPED`. Exit code `0` means every required stage succeeded; `1` means a stage failed; `2` means arguments were rejected; an interrupt returns `130`. A representative successful first-run summary is:
+Output uses fixed stage labels and `SUCCESS`, `FAILED` or `SKIPPED`. Exit code `0` means every required stage succeeded; `1` means a pipeline, logging or lock error; `2` means arguments were rejected; `3` means another execution held the lock; an interrupt returns `130`. See the [scheduling guide](pipeline-scheduling.md) for lock scope and proposed task setup. A representative successful first-run summary is:
 
 ```text
 Environment: synthetic-test
