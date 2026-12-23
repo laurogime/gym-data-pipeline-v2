@@ -22,6 +22,7 @@ def isolated_operational_logs(monkeypatch, tmp_path):
     """Keep the optional synthetic campaign's operational logs in its temporary area."""
     monkeypatch.setattr(pipeline.operational_logging, 'LOG_DIR', tmp_path / 'data' / 'private' / 'logs')
     monkeypatch.setattr(pipeline.execution_lock, 'LOCK_FILE', tmp_path / 'data' / 'private' / 'locks' / 'pipeline.lock')
+    monkeypatch.setattr(pipeline.local_notifications, 'notify', lambda *args: False)
 
 
 def read(query, role='pipeline'):

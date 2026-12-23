@@ -1,6 +1,12 @@
 # Pipeline orchestration
 
-The Python entry point coordinates the existing schema verifier, Notion extractor, Bronze loader, Silver transformer and Gold publisher. It records local operational events but does not schedule runs, refresh Power BI or run a monitoring service. Use the configured project Python environment and the prerequisites in the [Notion](notion-schema-verification.md), [Bronze](bronze-ingestion.md), [Silver](silver-transformation.md) and [Gold](gold-publication.md) guides. The recorded synthetic database campaign is described separately below; live Notion orchestration has not been verified.
+The Python entry point coordinates the existing schema verifier, Notion extractor, Bronze loader, Silver transformer and Gold publisher. It records local operational events and attempts local failure notifications; separate [scheduling](pipeline-scheduling.md) can invoke it. It does not refresh Power BI or run a monitoring service. Use the configured project Python environment and the prerequisites in the [Notion](notion-schema-verification.md), [Bronze](bronze-ingestion.md), [Silver](silver-transformation.md) and [Gold](gold-publication.md) guides. The recorded synthetic database campaign is described separately below; live Notion orchestration has not been verified.
+
+Windows notification-area balloons are attempted after the execution lock is released. Fixed messages identify the stage and elapsed time without including exceptions or private identifiers. A retained incomplete execution is an investigation warning, not proof of failure; it is reported even when older history is uncertain. Uncertain or expired history alone does not trigger that warning. Delivery requires a suitable interactive Windows session and notification settings, and a successful subprocess does not prove the notification appeared. Delivery failure or timeout leaves the original result and recovery guidance unchanged.
+
+For a reproducible notification-only check in an interactive Windows session, run `.venv/Scripts/python.exe -c "from scripts.local_notifications import notify; notify('failure', 'EXTRACTION', 1)"` from the repository root. This uses a fictional fixed message and does not run the pipeline. Verify the visible notification and Windows notification settings independently; subprocess completion alone is insufficient. Mocked Issue #40 notification, shortcut, orchestration, logging and locking checks reported **152 passed, 2 skipped** with all seven database opt-ins disabled. Those checks did not display a real notification or establish live operation.
+
+On December 23, 2026, the owner independently observed a native Windows failure notification with sanitized extraction-stage information and an incomplete-execution notification that did not assert confirmed failure. This observed delivery is separate from the automated mock tests and does not establish scheduled notification delivery. The owner also ran the full offline regression with all seven database opt-ins disabled: **1,123 passed, 262 skipped in 38.50 seconds**, exit code 0.
 
 ## Environments and execution
 
@@ -89,7 +95,7 @@ The owner committed guarded inventory-based cleanup. Independent post-commit che
 
 Before operational logging was added, the Issue #34 focused offline suite reported **67 passed, 1 skipped** and the full offline regression reported **1,013 passed, 261 skipped**. All seven database opt-ins were disabled. These checks use mocks and fictional fixtures and do not themselves prove database transactions, Notion connectivity or live end-to-end operation; the owner-executed synthetic database evidence is recorded above.
 
-Notion pagination is not an atomic snapshot. Live Notion orchestration and scheduled execution have not been verified. There is no durable recovery, cross-stage scheduler lock, daily scheduling, automatic report refresh or production-readiness claim.
+Notion pagination is not an atomic snapshot. Live Notion orchestration and permanent live scheduling have not been verified. The separate scheduler and shared execution lock have synthetic evidence in the scheduling guide; automatic report refresh, durable recovery and production readiness are not established.
 
 ```bash
 GYM_V2_RUN_POSTGRES_TESTS=0 GYM_V2_RUN_GOLD_TESTS=0 GYM_V2_RUN_SILVER_TESTS=0 \

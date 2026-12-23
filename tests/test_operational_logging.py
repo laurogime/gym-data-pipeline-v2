@@ -18,6 +18,7 @@ def temporary_logs(monkeypatch, tmp_path):
     """Prevent these tests from touching the repository's private log directory."""
     monkeypatch.setattr(logs, 'LOG_DIR', tmp_path / 'data' / 'private' / 'logs')
     monkeypatch.setattr(pipeline.execution_lock, 'LOCK_FILE', tmp_path / 'data' / 'private' / 'locks' / 'pipeline.lock')
+    monkeypatch.setattr(pipeline.local_notifications, 'notify', Mock())
 
 
 def records():

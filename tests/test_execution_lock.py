@@ -24,6 +24,7 @@ def isolated_paths(monkeypatch, tmp_path):
     """Use one isolated lock and log destination for all tests in this module."""
     monkeypatch.setattr(execution_lock, 'LOCK_FILE', tmp_path / 'data' / 'private' / 'locks' / 'pipeline.lock')
     monkeypatch.setattr(pipeline.operational_logging, 'LOG_DIR', tmp_path / 'data' / 'private' / 'logs')
+    monkeypatch.setattr(pipeline.local_notifications, 'notify', Mock())
 
 
 def holder(path):
