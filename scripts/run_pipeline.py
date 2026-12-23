@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import time
 from uuid import UUID, uuid4
 
 from scripts import extract_notion_workouts as extractor
@@ -16,6 +17,7 @@ from scripts import transform_silver as silver
 from scripts import verify_notion_schema as schema
 from scripts import operational_logging
 from scripts import execution_lock
+from scripts import local_notifications
 from scripts.database import connect_database
 
 
@@ -302,11 +304,15 @@ def _run_locked(args):
     try:
         log = operational_logging.OperationalLog(args.environment)
     except KeyboardInterrupt:
+        details['failure_stage'] = 'OPERATIONAL'
         return states, details, 'Interrupted before pipeline processing.', 130
     except Exception:
+        details['failure_stage'] = 'OPERATIONAL'
         return states, details, 'Operational logging unavailable; stop and investigate.', 1
     if log.incomplete or log.history_uncertain:
         details['history_warning'] = True
+    if log.incomplete:
+        details['prior_incomplete'] = True
     try:
         _emit_event(log, 'stage_start', 'STARTED', stage=current)
         synthetic = args.environment == 'synthetic-test'
@@ -359,12 +365,14 @@ def _run_locked(args):
         _emit_event(log, 'execution_end', 'SUCCESS', exit_code=0)
         return states, details, None, 0
     except LoggingInterrupted:
+        details['failure_stage'] = 'OPERATIONAL'
         return states, details, 'Interrupted during operational logging; stop and investigate.', 130
     except KeyboardInterrupt:
         states[current] = 'FAILED'
         guidance = 'Interrupted; stop and investigate any in-progress commit.'
         code, category = 130, 'INTERRUPTED'
     except operational_logging.LoggingFailure:
+        details['failure_stage'] = 'OPERATIONAL'
         return states, details, 'Operational logging unavailable; stop and investigate.', 1
     except Exception as error:
         states[current] = 'FAILED'
@@ -399,24 +407,39 @@ def run(args):
     """Protect direct and CLI executions with one lock before logging or processing."""
     states = {name: 'SKIPPED' for name in STAGES}
     result = None
+    started = time.monotonic()
     try:
         _validate_arguments(args)
         with execution_lock.ExecutionLock():
             result = _run_locked(args)
-        return result
     except PipelineError:
         return states, {}, 'Invalid arguments.', 2
     except execution_lock.LockBusy:
         return states, {}, 'Pipeline execution already in progress.', 3
     except KeyboardInterrupt:
         if result is not None:
-            return result[0], result[1], (result[2] + ' ' if result[2] else '') + 'Interrupted during lock release.', 130
-        return states, {}, 'Interrupted before pipeline processing completed.', 130
+            result = result[0], result[1], (result[2] + ' ' if result[2] else '') + 'Interrupted during lock release.', 130
+        else:
+            result = states, {'failure_stage': 'OPERATIONAL'}, 'Interrupted before pipeline processing completed.', 130
     except Exception:
         if result is not None:
             guidance = (result[2] + ' ' if result[2] else '') + 'Pipeline lock release failed; stop and investigate.'
-            return result[0], result[1], guidance, result[3] if result[3] else 1
-        return states, {}, 'Pipeline lock unavailable; stop and investigate.', 1
+            result = result[0], result[1], guidance, result[3] if result[3] else 1
+        else:
+            result = states, {'failure_stage': 'OPERATIONAL'}, 'Pipeline lock unavailable; stop and investigate.', 1
+    # Notification is best effort and runs only after leaving the lock context.
+    try:
+        status, details, guidance, code = result
+        elapsed = time.monotonic() - started
+        if code in (1, 130):
+            stage = details.get('failure_stage') or next((name for name in STAGES if status[name] == 'FAILED'), 'OPERATIONAL')
+            unknown = code == 130 or (guidance and ('commit' in guidance.lower() or 'result invalid' in guidance.lower()))
+            local_notifications.notify('unknown' if unknown else 'failure', stage, elapsed)
+        if details.get('prior_incomplete'):
+            local_notifications.notify('incomplete', 'OPERATIONAL', elapsed)
+    except (Exception, KeyboardInterrupt):
+        pass
+    return result
 
 
 def main(argv=None):

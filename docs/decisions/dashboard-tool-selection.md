@@ -23,7 +23,11 @@ Use **Power BI Desktop in Import mode** for the local V2 dashboard. Read the Gol
 
 Power BI may suppress labels when space is tight. Before accepting the dashboard, verify the native chart at normal desktop report size using two synthetic sessions on the same day, both at 60 kg, with 8 and 10 reps respectively. The chart must show exactly one point for that day at 60 kg, visibly labeled 10 reps without hovering, while Gold still contains both sessions. If the native chart has a problem, try a practical Power BI solution first. Keep the requirement for visible reps. Reconsider Streamlit only if a concrete, material problem remains and there is a clear reason that Streamlit would solve it well enough to justify the extra maintenance. A visual preference or a limitation of one chart configuration is not an automatic trigger to switch.
 
-The dashboard tool is approved. The dashboard has not been built or tested. This decision does not authorize implementation.
+The original decision approved the tool without authorizing implementation. Subsequent dashboard implementation and verification are recorded in the [dashboard guide](../power-bi-dashboard.md).
+
+## M3 amendment — manual refresh
+
+The Lead Engineer approved retaining Desktop Import mode with **manual** refresh for M3. The intended workflow is Notion → Python → PostgreSQL Bronze/Silver/Gold → Power BI Desktop Import → manual refresh. Scheduling is implemented and synthetically verified; permanent live scheduling remains inactive. Opening a report or its shortcut does not refresh the imported data. Automatic dashboard refresh, Power BI Service and production-readiness claims remain out of scope.
 
 ## References
 

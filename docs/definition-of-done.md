@@ -7,6 +7,8 @@
 
 Use synthetic workouts in a separate PostgreSQL test database. Run the same V2 pipeline and Gold build that will process real workouts. Compare the saved results with the expected results recorded here. Use a synthetic Power BI report for the dashboard checks. These are the agreed Gold, source-handling, recovery, and chart scenarios. They do not by themselves cover all release requirements.
 
+**M3 requirement amendment:** The Lead Engineer approved Power BI Desktop Import with manual refresh after successful Gold publication. Scheduling has synthetic verification, while permanent live scheduling remains inactive. This amendment does not change the 33 original case expectations or their recorded results; it does not establish automatic dashboard refresh or production readiness.
+
 ## 1. Exercise progression
 
 Expect one row per qualifying session–exercise pair. For each case, the winner must keep the weight and reps from the same set. Sets 1 and 2 are eligible only when both values are present. V2 retains historical Set 3 values upstream without using them for progression.

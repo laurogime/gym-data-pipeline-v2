@@ -49,9 +49,9 @@ The owner also reported live schema verification, source and historical reconcil
 | --- | --- |
 | M1 — Manual Pipeline | Completed |
 | M2 — Power BI Dashboard | Completed |
-| M3 — Daily Automation | Planned |
+| M3 — Daily Automation | In progress |
 
-Pipeline execution and Power BI refresh remain manual. Scheduling, operational monitoring, automatic refresh and unattended recovery are not implemented.
+Daily scheduling and local operational logging are implemented and synthetically verified; permanent live scheduling remains inactive. Power BI Desktop uses Import mode and requires manual refresh after a successful Gold publication. Automatic refresh and unattended recovery are not implemented.
 
 ## Getting Started
 
