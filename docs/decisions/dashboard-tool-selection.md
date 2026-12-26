@@ -27,7 +27,7 @@ The original decision approved the tool without authorizing implementation. Subs
 
 ## M3 amendment — manual refresh
 
-The Lead Engineer approved retaining Desktop Import mode with **manual** refresh for M3. The intended workflow is Notion → Python → PostgreSQL Bronze/Silver/Gold → Power BI Desktop Import → manual refresh. Scheduling is implemented and synthetically verified; permanent live scheduling remains inactive. Opening a report or its shortcut does not refresh the imported data. Automatic dashboard refresh, Power BI Service and production-readiness claims remain out of scope.
+The Lead Engineer approved retaining Desktop Import mode with **manual** refresh for M3. The intended workflow is Notion → Python → PostgreSQL Bronze/Silver/Gold → Power BI Desktop Import → manual refresh. Development scheduling is enabled and has owner-executed live verification, detailed in the [scheduling guide](../pipeline-scheduling.md). Opening a report or its shortcut does not refresh the imported data. Automatic dashboard refresh, Power BI Service and production-readiness claims remain out of scope.
 
 ## References
 

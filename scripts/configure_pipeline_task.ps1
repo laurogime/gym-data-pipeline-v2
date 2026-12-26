@@ -10,10 +10,33 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$taskName = 'GymDataPipelineV2'
+
+function Assert-LocalFixedDrive {
+    <# Require an established Windows fixed-drive classification for a local path.
+       Inspection errors and unsupported storage fail closed before task creation. #>
+    param([string]$Path)
+
+    if ($Path -notmatch '^[A-Za-z]:[\\/]') {
+        throw 'Scheduler paths must use supported local fixed-drive storage.'
+    }
+    $drive = $Path.Substring(0, 2)
+    try {
+        # The filter contains only a validated drive letter, never a private path.
+        $disks = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter ("DeviceID = '" + $drive + "'") -ErrorAction Stop)
+        if ($disks.Count -ne 1 -or $disks[0].DeviceID -ine $drive -or $disks[0].DriveType -ne 3) {
+            throw 'Unsupported drive.'
+        }
+    } catch {
+        throw 'Scheduler paths must use supported local fixed-drive storage.'
+    }
+}
+
+$taskName = if ($Environment -eq 'dev') { 'GymDataPipelineV2-Development' } else { 'GymDataPipelineV2' }
 $taskPath = '\'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $pythonPath = Join-Path $repoRoot '.venv\Scripts\python.exe'
+Assert-LocalFixedDrive -Path $repoRoot
+Assert-LocalFixedDrive -Path $pythonPath
 $timezone = Get-TimeZone
 
 # A local 06:00 trigger is Philippine time only while this fixed-offset check holds.
@@ -37,6 +60,7 @@ if ($Environment -eq 'dev') {
         $ConfigPath -match '(^|[\\/])\.{1,2}([\\/]|$)') {
         throw 'A valid local configuration path is required.'
     }
+    Assert-LocalFixedDrive -Path $ConfigPath
     try {
         $absoluteConfig = [System.IO.Path]::GetFullPath($ConfigPath)
         $configExists = Test-Path -LiteralPath $absoluteConfig -PathType Leaf -ErrorAction Stop
@@ -46,13 +70,21 @@ if ($Environment -eq 'dev') {
     if (-not $configExists) {
         throw 'The development configuration file is unavailable.'
     }
-    # Windows paths cannot contain a double quote; quote the complete argument.
-    $arguments = '-B -m scripts.run_pipeline --environment dev --config "' + $absoluteConfig + '" --allow-live-extraction --allow-live-processing'
+    $launcherPath = Join-Path $repoRoot 'scripts\run_scheduled_pipeline.ps1'
+    $executablePath = Join-Path $PSHOME 'powershell.exe'
+    Assert-LocalFixedDrive -Path $executablePath
+    if (-not (Test-Path -LiteralPath $launcherPath -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $executablePath -PathType Leaf)) {
+        throw 'The scheduled development launcher is unavailable.'
+    }
+    # No token is stored; RemoteSigned applies only to the launched process.
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $launcherPath + '" -ConfigPath "' + $absoluteConfig + '"'
 } else {
     if (-not [string]::IsNullOrEmpty($ConfigPath)) {
         throw 'Synthetic execution does not accept a configuration path.'
     }
     $arguments = '-B -m scripts.run_pipeline --environment synthetic-test --allow-test-write'
+    $executablePath = $pythonPath
 }
 
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
@@ -82,7 +114,7 @@ if ($existing.Count -eq 1) {
     }
 }
 
-$action = New-ScheduledTaskAction -Execute $pythonPath -Argument $arguments -WorkingDirectory $repoRoot
+$action = New-ScheduledTaskAction -Execute $executablePath -Argument $arguments -WorkingDirectory $repoRoot
 $trigger = New-ScheduledTaskTrigger -Daily -At '06:00'
 $principal = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -Disable -StartWhenAvailable -MultipleInstances IgnoreNew `
@@ -93,6 +125,7 @@ if (-not $Register) {
     [pscustomobject]@{
         Mode = 'Preview'
         Environment = $Environment
+        TaskName = $taskName
         LocalTime = '06:00'
         TimeZone = 'fixed UTC+08:00'
         ExistingTask = ($existing.Count -eq 1)
