@@ -49,9 +49,9 @@ The owner also reported live schema verification, source and historical reconcil
 | --- | --- |
 | M1 — Manual Pipeline | Completed |
 | M2 — Power BI Dashboard | Completed |
-| M3 — Daily Automation | In progress |
+| M3 — Daily Automation | Implemented and enabled |
 
-Daily scheduling and local operational logging are implemented and synthetically verified; permanent live scheduling remains inactive. Power BI Desktop uses Import mode and requires manual refresh after a successful Gold publication. Automatic refresh and unattended recovery are not implemented.
+Daily scheduling is enabled at 06:00 Philippine time with protected Notion authentication, execution locking, operational logging and local notifications. A controlled live run and an on-demand development task run passed independent database verification. Automatic triggering was observed, although a complete uninterrupted time-triggered live execution remains unverified. The final offline suite reported **1,158 passed, 262 skipped**. See the [scheduling guide](docs/pipeline-scheduling.md) for operational evidence and limitations. Power BI Desktop uses Import mode and requires manual refresh after a successful Gold publication. Automatic refresh and unattended recovery are not implemented.
 
 ## Getting Started
 

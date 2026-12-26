@@ -14,18 +14,38 @@ pytestmark = pytest.mark.skipif(os.name != 'nt', reason='PowerShell Task Schedul
 
 
 def preview(tmp_path, environment, *, existing=False, other=False, register=False, approved=False,
-            offset=8, dst=False, config_override=None, allow_mock_registration=False):
+            offset=8, dst=False, config_override=None, allow_mock_registration=False,
+            drive_type=3, drive_error=False, classified_drive=None, synthetic_existing=False):
     """Evaluate preview with fake cmdlets and a fictional configuration containing spaces."""
     config = tmp_path / 'fictional config.json'
     config.write_text('{}', encoding='utf-8')
     program = r'''
+function Get-CimInstance {
+    [CmdletBinding()]
+    param($ClassName, $Filter)
+    if ($ClassName -ne 'Win32_LogicalDisk' -or $Filter -notmatch "^DeviceID = '([A-Za-z]:)'$") {
+        throw 'Unexpected drive inspection.'
+    }
+    $drive = $Matches[1]
+    $global:driveQueries += @($drive)
+    $selected = [string]::IsNullOrEmpty($env:GYM_TEST_DRIVE) -or $drive -eq $env:GYM_TEST_DRIVE
+    if ($selected -and $env:GYM_TEST_DRIVE_ERROR -eq '1') { throw 'fictional-private inspection detail' }
+    if ($selected -and $env:GYM_TEST_DRIVE_TYPE -eq 'missing') { return }
+    $type = if ($selected) { [int]$env:GYM_TEST_DRIVE_TYPE } else { 3 }
+    [pscustomobject]@{ DeviceID = $drive; DriveType = $type }
+}
 function Get-TimeZone { [pscustomobject]@{ BaseUtcOffset = [TimeSpan]::FromHours([int]$env:GYM_TEST_OFFSET); SupportsDaylightSavingTime = ($env:GYM_TEST_DST -eq '1') } }
 function Get-ScheduledTask {
     if ($env:GYM_TEST_OTHER -eq '1') {
         [pscustomobject]@{ TaskPath = '\'; TaskName = 'UnrelatedFictionalTask' }
     }
     if ($env:GYM_TEST_EXISTING -eq '1') {
-        [pscustomobject]@{ TaskPath = '\'; TaskName = 'GymDataPipelineV2';
+        $name = if ($env:GYM_TEST_MODE -eq 'dev') { 'GymDataPipelineV2-Development' } else { 'GymDataPipelineV2' }
+        [pscustomobject]@{ TaskPath = '\'; TaskName = $name;
+            Principal = [pscustomobject]@{ UserId = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value } }
+    }
+    if ($env:GYM_TEST_SYNTHETIC_EXISTING -eq '1') {
+        [pscustomobject]@{ TaskPath = '\'; TaskName = 'GymDataPipelineV2'; State = 'Disabled';
             Principal = [pscustomobject]@{ UserId = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value } }
     }
 }
@@ -77,12 +97,17 @@ try {
     PrincipalIsCurrent = ($global:capturedPrincipal.UserId -eq [System.Security.Principal.WindowsIdentity]::GetCurrent().Name)
     Settings = $global:capturedSettings
     Registration = $global:capturedRegistration
+    DriveQueries = @($global:driveQueries)
+    PowerShellPath = (Join-Path $PSHOME 'powershell.exe')
 } | ConvertTo-Json -Depth 5 -Compress
 '''
     env = dict(os.environ, GYM_TEST_SCRIPT=str(SCRIPT), GYM_TEST_CONFIG=str(config) if config_override is None else config_override,
                GYM_TEST_MODE=environment, GYM_TEST_EXISTING='1' if existing else '0', GYM_TEST_OTHER='1' if other else '0',
                GYM_TEST_REGISTER='1' if register else '0', GYM_TEST_APPROVED='1' if approved else '0',
                GYM_TEST_OFFSET=str(offset), GYM_TEST_DST='1' if dst else '0',
+               GYM_TEST_DRIVE_TYPE='missing' if drive_type is None else str(drive_type),
+               GYM_TEST_DRIVE_ERROR='1' if drive_error else '0', GYM_TEST_DRIVE=classified_drive or '',
+               GYM_TEST_SYNTHETIC_EXISTING='1' if synthetic_existing else '0',
                GYM_TEST_MOCK_REGISTRATION='1' if allow_mock_registration else '0')
     # The temporary process policy permits this local test script; no machine policy is changed.
     result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', program],
@@ -104,13 +129,19 @@ def test_preview_defines_daily_limited_task_without_registration(tmp_path, envir
     assert result['Principal']['LogonType'] == 'Interactive' and result['Principal']['RunLevel'] == 'Limited'
     assert result['PrincipalIsCurrent'] is True
     action = result['Action']
-    assert Path(action['Execute']) == ROOT / '.venv' / 'Scripts' / 'python.exe'
     assert Path(action['WorkingDirectory']) == ROOT
-    assert action['Argument'].startswith('-B -m scripts.run_pipeline --environment ' + environment)
     if environment == 'dev':
-        assert '--config "' + str(config) + '"' in action['Argument']
-        assert '--allow-live-extraction --allow-live-processing' in action['Argument']
+        assert result['Preview']['TaskName'] == 'GymDataPipelineV2-Development'
+        assert Path(action['Execute']) == Path(result['PowerShellPath'])
+        assert result['DriveQueries'] == [ROOT.drive, ROOT.drive, config.drive, Path(result['PowerShellPath']).drive]
+        assert action['Argument'] == ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + str(ROOT / 'scripts' / 'run_scheduled_pipeline.ps1')
+                                      + '" -ConfigPath "' + str(config) + '"')
+        assert 'NOTION_TOKEN' not in action['Argument'] and '-ExecutionPolicy RemoteSigned' in action['Argument']
     else:
+        assert result['Preview']['TaskName'] == 'GymDataPipelineV2'
+        assert Path(action['Execute']) == ROOT / '.venv' / 'Scripts' / 'python.exe'
+        assert action['Argument'].startswith('-B -m scripts.run_pipeline --environment synthetic-test')
+        assert result['DriveQueries'] == [ROOT.drive, ROOT.drive]
         assert action['Argument'].endswith('--allow-test-write') and '--config' not in action['Argument']
         assert '--allow-live' not in action['Argument']
 
@@ -121,9 +152,10 @@ def test_registration_requires_approval_and_never_calls_real_scheduler(tmp_path)
     assert result['Failed'] is True and 'separate owner approval' in result['Reason']
 
 
-def test_existing_task_is_never_replaced(tmp_path):
+@pytest.mark.parametrize('environment', ['dev', 'synthetic-test'])
+def test_existing_task_is_never_replaced(tmp_path, environment):
     """Even an existing task owned by the caller cannot be silently replaced."""
-    result, _ = preview(tmp_path, 'synthetic-test', existing=True, register=True, approved=True,
+    result, _ = preview(tmp_path, environment, existing=True, register=True, approved=True,
                         allow_mock_registration=True)
     assert result['Failed'] is True and 'already exists' in result['Reason'] and result['Registration'] is None
 
@@ -161,7 +193,35 @@ def test_development_accepts_fully_qualified_forward_slash_path_with_spaces(tmp_
     path = str(tmp_path / 'fictional config.json').replace('\\', '/')
     result, config = preview(tmp_path, 'dev', config_override=path)
     assert result['Failed'] is False
-    assert '--config "' + str(config) + '"' in result['Action']['Argument']
+    assert '-ConfigPath "' + str(config) + '"' in result['Action']['Argument']
+
+
+@pytest.mark.parametrize('drive_type', [0, 1, 2, 4, 5, 6, None])
+@pytest.mark.parametrize('environment', ['dev', 'synthetic-test'])
+def test_scheduler_rejects_unsupported_or_unclassified_execution_drive(tmp_path, drive_type, environment):
+    """Only an established fixed drive may hold the scheduler's execution files."""
+    result, _ = preview(tmp_path, environment, drive_type=drive_type)
+    assert result['Failed'] is True and 'supported local fixed-drive storage' in result['Reason']
+    assert result['Action'] is None and result['Registration'] is None
+
+
+def test_development_rejects_mapped_configuration_drive(tmp_path):
+    """A network-mapped drive letter cannot bypass the existing UNC rejection."""
+    result, _ = preview(tmp_path, 'dev', config_override=r'Z:\fictional folder\config.json',
+                        classified_drive='Z:', drive_type=4)
+    assert result['Failed'] is True and 'supported local fixed-drive storage' in result['Reason']
+    assert result['DriveQueries'] == [ROOT.drive, ROOT.drive, 'Z:']
+    assert result['Action'] is None and result['Registration'] is None
+
+
+@pytest.mark.parametrize('environment', ['dev', 'synthetic-test'])
+def test_drive_inspection_failure_is_safe_and_blocks_registration(tmp_path, environment):
+    """An unavailable storage query cannot fall back to an unverified task definition."""
+    result, _ = preview(tmp_path, environment, drive_error=True, register=True, approved=True,
+                        allow_mock_registration=True)
+    assert result['Failed'] is True and 'supported local fixed-drive storage' in result['Reason']
+    assert 'fictional-private' not in result['Reason']
+    assert result['Action'] is None and result['Registration'] is None
 
 
 @pytest.mark.parametrize('environment', ['dev', 'synthetic-test'])
@@ -170,13 +230,24 @@ def test_mocked_owner_approved_registration_creates_disabled_definition(tmp_path
     result, config = preview(tmp_path, environment, register=True, approved=True, allow_mock_registration=True)
     assert result['Failed'] is False
     registration = result['Registration']
-    assert registration['TaskName'] == 'GymDataPipelineV2' and registration['TaskPath'] == '\\'
+    expected_name = 'GymDataPipelineV2-Development' if environment == 'dev' else 'GymDataPipelineV2'
+    assert registration['TaskName'] == expected_name and registration['TaskPath'] == '\\'
     assert registration['Force'] is False and registration['Settings']['InitiallyDisabled'] is True
     assert registration['Action'] == result['Action'] and registration['Trigger'] == {'Daily': True, 'At': '06:00'}
     assert registration['Principal']['LogonType'] == 'Interactive' and registration['Principal']['RunLevel'] == 'Limited'
     assert result['PrincipalIsCurrent'] is True
     assert str(ROOT) == registration['Action']['WorkingDirectory']
     if environment == 'dev':
-        assert '--config "' + str(config) + '"' in registration['Action']['Argument']
+        assert '-ConfigPath "' + str(config) + '"' in registration['Action']['Argument']
     else:
         assert registration['Action']['Argument'].endswith('--allow-test-write')
+
+
+def test_development_registration_leaves_existing_synthetic_task_untouched(tmp_path):
+    """The original disabled synthetic task is independent of development registration."""
+    result, _ = preview(tmp_path, 'dev', synthetic_existing=True, other=True,
+                        register=True, approved=True, allow_mock_registration=True)
+    assert result['Failed'] is False
+    assert result['Registration']['TaskName'] == 'GymDataPipelineV2-Development'
+    assert result['Registration']['Settings']['InitiallyDisabled'] is True
+    assert result['Registration']['Force'] is False
